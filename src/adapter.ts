@@ -638,12 +638,15 @@ export function createOpenAICodexAdapter(
       // input guard. Reusing the 1GiB sanity ceiling keeps pathological history
       // bounded without evicting normal image turns at an arbitrary 20MiB.
       maxRequestImageBytes: OPENAI_CODEX_PROMPT_IMAGE_INPUT_GUARD_BYTES,
-      requestImageMaxBytes: OPENAI_CODEX_PROMPT_IMAGE_INPUT_GUARD_BYTES,
+      maxImageBytes: OPENAI_CODEX_PROMPT_IMAGE_INPUT_GUARD_BYTES,
+      maxRequestImages: 50,
+      imageOffloadCountQuantum: 10,
+      requestImageBudgetCount: 20,
       retryPolicy: OPENAI_CODEX_RETRY_POLICY,
       configuredMaxTokens: new Map(),
       modelErrors: new Map(),
-      // shiguredo-dsh requires peak routing metadata even when no model uses
-      // alternate providers. Official DSH 0.2.1-rc.2 does not declare it yet.
+      // The shiguredo-dsh Host requires this map. Codex has no peak alternates:
+      // every request must keep its exact route and plugin-owned OAuth token.
       peak: new Map(),
       piProvider: responses.wrap(configuredProvider),
     };

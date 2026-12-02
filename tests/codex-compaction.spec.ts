@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { zstdDecompressSync } from 'node:zlib'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
+import type {} from '@deepseek-ai/dsh-compaction-basic'
 import {
   BlockAssembler,
   ToolCallId,
@@ -108,7 +109,7 @@ function userMessage(text: string) {
 }
 
 describe('OpenAI Codex compaction request', () => {
-  it('keeps stateless reasoning and paired tool history without sending a standard output cap', async () => {
+  it('keeps stateless reasoning and paired tool history with the configured standard output cap', async () => {
     root = await mkdtemp(join(tmpdir(), 'dsh-openai-codex-compaction-'))
     vi.stubEnv('DSH_HOME', root)
     const store = new OpenAICodex.OpenAICodexCredentialStore()
@@ -200,12 +201,13 @@ describe('OpenAI Codex compaction request', () => {
     expect(body).toMatchObject({
       model: 'gpt-5.6-sol',
       store: false,
-      instructions: 'Preserve decisions and unresolved work.',
       include: ['reasoning.encrypted_content'],
       prompt_cache_key: 'session-compaction',
+      max_output_tokens: 777,
     })
-    expect(body).not.toHaveProperty('max_output_tokens')
+    expect(body).not.toHaveProperty('instructions')
     expect(body.input).toEqual([
+      { role: 'developer', content: 'Preserve decisions and unresolved work.' },
       reasoningItem,
       {
         type: 'function_call',
@@ -314,15 +316,19 @@ describe('OpenAI Codex compaction request', () => {
       instructions: 'Preserve durable context.',
       include: ['reasoning.encrypted_content'],
     })
-    expect(compactBody.tools).toEqual([
-      { type: 'function', name: 'read_file', description: 'Read a file.', parameters: { type: 'object', properties: {} }, strict: null },
-    ])
+    expect(compactBody).not.toHaveProperty('tools')
     expect(compactBody.input).toEqual([
+      {
+        type: 'additional_tools',
+        role: 'developer',
+        tools: [{ type: 'function', name: 'read_file', description: 'Read a file.', parameters: { type: 'object', properties: {} }, strict: null }],
+      },
       { role: 'user', content: [{ type: 'input_text', text: 'keep this request' }] },
       { type: 'compaction_trigger' },
     ])
     const continuedBody = requestJson(requests[1]!.init)
     expect(continuedBody.input).toEqual([
+      { role: 'developer', content: 'Preserve durable context.' },
       ...restoredOutput,
       { role: 'user', content: [{ type: 'input_text', text: 'continue' }] },
     ])
@@ -364,17 +370,29 @@ describe('OpenAI Codex compaction request', () => {
       leaveCompaction()
     }
     expect(requests).toHaveLength(1)
-    expect(requests[0]).toMatchObject({
-      instructions: supportsMidConvoSystemMessages ? 'Base instructions.' : 'Base instructions.\n\nUpdated instructions.',
-      tools: [{ type: 'function', name: 'read_file' }],
-    })
-    expect(requests[0]?.input).toEqual([
-      { role: 'user', content: [{ type: 'input_text', text: 'keep this request' }] },
-      ...(supportsMidConvoSystemMessages ? [{ role: 'developer', content: 'Updated instructions.' }] : []),
-      { type: 'compaction_trigger' },
-    ])
-    expect(JSON.stringify(requests)).not.toContain('private Harness summary instruction')
-    expect(JSON.stringify(requests)).not.toContain('old_tool')
+    const body = requests[0]!
+    const user = { role: 'user', content: [{ type: 'input_text', text: 'keep this request' }] }
+    if (supportsMidConvoSystemMessages) {
+      expect(body.instructions).toBe('Base instructions.')
+      expect(body).not.toHaveProperty('tools')
+      expect(body.input).toEqual([
+        expect.objectContaining({ type: 'additional_tools', tools: [expect.objectContaining({ name: 'old_tool' })] }),
+        user,
+        expect.objectContaining({ role: 'developer', content: expect.stringContaining('incremental tools update') }),
+        expect.objectContaining({ type: 'additional_tools', tools: [expect.objectContaining({ name: 'read_file' })] }),
+        expect.objectContaining({ role: 'developer', content: expect.stringContaining('Updated instructions.') }),
+        { type: 'compaction_trigger' },
+      ])
+      expect(JSON.stringify(body.input)).toContain('The following tools are no longer available.')
+    } else {
+      expect(body).toMatchObject({
+        instructions: 'Base instructions.\n\nUpdated instructions.',
+        tools: [{ type: 'function', name: 'read_file' }],
+        input: [user, { type: 'compaction_trigger' }],
+      })
+      expect(JSON.stringify(body)).not.toContain('old_tool')
+    }
+    expect(JSON.stringify(body)).not.toContain('private Harness summary instruction')
   })
 
   it('falls back to Harness compaction when the native endpoint is unavailable', async () => {
@@ -436,6 +454,7 @@ describe('OpenAI Codex compaction request', () => {
       'https://chatgpt.com/backend-api/codex/responses',
     ])
     expect(requestJson(requests[1]!.init).input).toEqual([
+      { role: 'developer', content: 'Preserve durable context.' },
       { role: 'user', content: [{ type: 'input_text', text: 'keep this request' }] },
       { role: 'user', content: [{ type: 'input_text', text: 'Summarize the conversation.' }] },
     ])

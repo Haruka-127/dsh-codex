@@ -62,6 +62,8 @@ export default [
     outDir: 'lib',
     format: 'cjs',
     platform: 'browser',
+    target: 'es2024',
+    tsconfig: 'tsconfig.client.json',
     dts: false,
     clean: false,
     deps: { neverBundle: [...CLIENT_EXTERNALS] },

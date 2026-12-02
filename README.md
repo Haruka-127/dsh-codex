@@ -117,11 +117,11 @@ Image support uses dsh's durable attachment path:
 
 - paste an image into the Web composer with <kbd>Ctrl</kbd>+<kbd>V</kbd>, or drag and drop it;
 - on Windows, paste a clipboard image with <kbd>Ctrl</kbd>+<kbd>V</kbd> in the adapted dsh-tui, or enter `@relative/image.png`; clipboard images go straight to the attachment store, while path images use the active workspace filesystem;
-- ask the model to call `read_image` with either `file_path` for a workspace image or `url` for an HTTP(S) image;
+- with the native tool registry, ask the model to call `read_image` with either `file_path` for a workspace image or `url` for an HTTP(S) image; the PTC registry keeps its original `read_image` binding unchanged;
 - PNG, JPEG, WebP, and GIF are accepted within the active dsh attachment limits;
 - only a model that explicitly advertises image input may receive an image.
 
-`imagegen` is available to any vision-capable conversation model. The current model writes an ordinary prompt and may select either `referenced_image_paths` or `num_last_images_to_include`; the plugin reads the bytes from `ctx.fs` or the attachment store and sends them to the configured GPT Image backend. The model never emits base64. Every result is shown inline, saved as a durable attachment, and written to the active workspace. `output_path` chooses the destination; omitting it creates a unique `generated-<timestamp>-<id>.png` file. Local saving is included in this plugin, while `dsh-remote-ssh` supplies the remote AHP write path when that plugin owns the workspace.
+`imagegen` is available to any vision-capable conversation model. The current model writes an ordinary prompt and may select either `referenced_image_paths` or `num_last_images_to_include`; the plugin reads the bytes from `ctx.fs` or the attachment store and sends them to the configured GPT Image backend. The model never emits base64. Every result is shown inline, saved as a durable attachment, and written to the active workspace. `output_path` chooses the destination; omitting it creates a unique `generated-<timestamp>-<id>.png` file. Workspace saves use the active DSH filesystem's binary-write support and sandbox policy.
 
 The Settings page selects `gpt-image-2` (the current Codex default), `gpt-image-2.5`, `gpt-image-2.5-sunburst`, or `gpt-image-2.5-flare`, and has separate **Enhance read_image** and **Image generation for other models** toggles. Both toggles default on. Turning off the first removes the plugin's agent-scoped override and restores Harness's original local-only `read_image` schema. Turning off the second keeps `imagegen` available to Codex vision models and rejects calls from other model providers at execution time.
 
@@ -181,8 +181,9 @@ Explicit shared files use in-process serialization, with no `.lock` or refresh-i
 
 ## Compatibility notes
 
-- Current source targets the DSH `0.2.1-rc.2` plugin surfaces (npm's `next` channel) and uses its official volatile settings and `dsh-http-proxy` implementations. It uses `@earendil-works/pi-ai` `1.1.0` and still migrates earlier pi-ai replay envelopes while reading history so existing reasoning/tool metadata remains usable after upgrades. The retired `dsh-invariants` service is no longer required; the legacy `dsh-codex/invariant` entry point remains a no-op for existing compositions.
-- The plugin runs on released dsh plugin surfaces and does not require a modified Harness checkout. It can generate attachments and save local output when installed alone.
+- Current source targets the Shiguredo DSH `0.2.3-alpha.3` checkout (`75539d934e`) and uses its official volatile settings and `dsh-http-proxy` implementations. It uses `@earendil-works/pi-ai` `1.6.0` and still migrates earlier pi-ai replay envelopes while reading history so existing reasoning/tool metadata remains usable after upgrades. The retired `dsh-invariants` service is no longer required; the legacy `dsh-codex/invariant` entry point remains a no-op for existing compositions.
+- Use Node.js `^24.22.3 || >=26.13.1`. The browser client requires the React 19 runtime provided by DSH.
+- pi-ai no longer bundles `gpt-5.5`. If it is missing from your Codex model cache too, switch any selection that still uses it to a model listed under Settings → OpenAI Codex.
 - ChatGPT plan eligibility, model access, quotas, and backend behavior are controlled by OpenAI and may change.
 - The Codex endpoint does not enforce the ordinary Responses `max_output_tokens` field. Compaction works, but its configured summary cap cannot be imposed server-side on this route.
 - Filesystem, shell, skills, MCP, subagents, permissions, attachments, compaction, and the `web_search` tool itself still come from the active dsh profile.

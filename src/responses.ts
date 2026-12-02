@@ -21,6 +21,7 @@ import type {
 import {
   convertResponsesMessages,
   convertResponsesTools,
+  getResponsesToolSupport,
 } from '@earendil-works/pi-ai/api/openai-responses-shared'
 import type { ResponseApiPreferences } from './tool-policy.ts'
 
@@ -321,9 +322,11 @@ async function compactResponse(response: Response, retained: readonly unknown[])
 
 /** Match Codex V2's durable-history shape: recent client messages plus the opaque item. */
 function retainedCompactionInput(input: readonly unknown[]): unknown[] {
-  return input.filter(item => isRecord(item) && (
-    item['role'] === 'user' || item['role'] === 'developer' || item['role'] === 'system'
-  ))
+  return input.filter(item => isRecord(item)
+    // `additional_tools` now has a developer role too. Do not replay stale
+    // declarations after the next request has supplied its own active tools.
+    && (item['type'] === undefined || item['type'] === 'message')
+    && (item['role'] === 'user' || item['role'] === 'developer' || item['role'] === 'system'))
 }
 
 /** Mutable request policy shared by the Harness adapter and its pi-ai provider. */
@@ -433,24 +436,26 @@ export class OpenAICodexResponseRuntime {
       supportsStrictMode: compat?.supportsStrictMode ?? true,
       supportsOpenAIGrammarTools: compat?.supportsOpenAIGrammarTools ?? false,
     }
+    const support = {
+      supportsMidConvoSystemMessages: compat?.supportsMidConvoSystemMessages ?? false,
+      supportsAdditionalTools: compat?.supportsAdditionalTools ?? false,
+      supportsToolSearch: compat?.supportsToolSearch ?? false,
+    }
+    const systemMessage = getInitialSystemMessage(transcript.messages)
+    // This compaction request carries the initial prompt in `instructions`.
+    // Keep its tool delta in the transcript without duplicating its text in `input`.
+    const inputTranscript = systemMessage === undefined ? transcript : {
+      ...transcript,
+      messages: [{ ...systemMessage, content: '', sections: {} }, ...transcript.messages.slice(1)],
+    }
     const input = expandNativeCompactionMarkers(convertResponsesMessages(
       model,
-      transcript,
+      inputTranscript,
       CODEX_TOOL_CALL_PROVIDERS,
-      {
-        includeSystemPrompt: false,
-        supportsMidConvoSystemMessages: compat?.supportsMidConvoSystemMessages ?? false,
-        supportsAdditionalTools: compat?.supportsAdditionalTools ?? false,
-        supportsToolSearch: compat?.supportsToolSearch ?? false,
-        toolOptions,
-      },
+      { ...support, toolOptions },
     ))
-    const { requestTools } = resolveTranscriptTools(
-      transcript.messages,
-      compat?.supportsAdditionalTools === true || compat?.supportsToolSearch === true,
-    )
+    const { requestTools } = resolveTranscriptTools(transcript.messages, getResponsesToolSupport(support))
     const tools = requestTools.length === 0 ? undefined : convertResponsesTools(requestTools, toolOptions)
-    const systemMessage = getInitialSystemMessage(transcript.messages)
     const mappedEffort = options?.reasoning === undefined
       ? undefined
       : model.thinkingLevelMap?.[options.reasoning] ?? options.reasoning

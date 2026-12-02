@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -12,6 +12,7 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import SandboxPolicyService from '@deepseek-ai/dsh-sandbox-policy'
 import SessionProjectionRuntime from '@deepseek-ai/dsh-session-projection'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
+import * as NativeToolRoot from '@deepseek-ai/dsh-tool-registry-native'
 import WebRuntime from '@deepseek-ai/dsh-web'
 import * as OpenAICodex from '../src/index.ts'
 
@@ -59,12 +60,13 @@ async function setup(
 ): Promise<Context> {
   const ctx = new Context()
   context = ctx
+  await ctx.plugin(SessionProjectionRuntime)
   await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime, { mode: 'native' })
+  await ctx.plugin(ToolRuntime)
+  await ctx.plugin(NativeToolRoot)
   if (sandboxMode === undefined) {
     await ctx.plugin(LocalFileSystem, { cwd: workspace })
   } else {
-    await ctx.plugin(SessionProjectionRuntime)
     await ctx.plugin(SandboxPolicyService, { mode: sandboxMode, workspaceRoot: workspace })
     await ctx.plugin(SandboxedFileSystem, { cwd: workspace })
   }
@@ -103,13 +105,17 @@ async function generate(
   model = 'gpt-5.6-sol',
   provider = OpenAICodex.OPENAI_CODEX_PROVIDER,
 ) {
-  return ctx.tools.execute({
+  const { results } = await ctx.tools.execute({
     signal,
-    callId: ToolCallId(`imagegen-${++callCounter}`),
-    name: OpenAICodex.IMAGEGEN_TOOL_NAME,
-    arguments: args,
+    calls: [{
+      type: 'tool-call',
+      id: ToolCallId(`imagegen-${++callCounter}`),
+      name: OpenAICodex.IMAGEGEN_TOOL_NAME,
+      arguments: JSON.stringify(args),
+    }],
     agent: agent(messages, model, provider) as never,
   })
+  return results[0]!.result
 }
 
 function successfulFetch() {
@@ -198,6 +204,33 @@ describe('imagegen', () => {
     expect(url).toBe(OpenAICodex.OPENAI_CODEX_IMAGE_EDITS_URL)
     const body = JSON.parse(init.body as string) as { images: Array<{ image_url: string }> }
     expect(body.images).toEqual([{ image_url: `data:image/png;base64,${PNG_1X1.toString('base64')}` }])
+  })
+
+  it('resolves relative paths and the write boundary from the live worktree', async () => {
+    const ctx = await setup({}, 'workspace-write')
+    const worktree = join(workspace, 'worktree')
+    await mkdir(worktree)
+    await writeFile(join(worktree, 'reference.png'), PNG_1X1)
+    const workingDirectory = {
+      ensure: vi.fn(async () => worktree),
+      get: vi.fn(() => worktree),
+    }
+    ctx.provide('workingDirectory', workingDirectory as unknown as Context['workingDirectory'])
+    const fetchMock = successfulFetch()
+    vi.stubGlobal('fetch', fetchMock)
+
+    const result = await generate(ctx, {
+      prompt: 'Make a variation',
+      referenced_image_paths: ['reference.png'],
+      output_path: 'variation.png',
+    })
+
+    expect(result.isError).toBe(false)
+    expect(fetchMock).toHaveBeenCalledOnce()
+    expect(await readFile(join(worktree, 'variation.png'))).toEqual(PNG_1X1)
+    await expect(readFile(join(workspace, 'variation.png'))).rejects.toMatchObject({ code: 'ENOENT' })
+    expect(workingDirectory.ensure).toHaveBeenCalledTimes(2)
+    expect(workingDirectory.get).toHaveBeenCalledOnce()
   })
 
   it('can use recent conversation image attachments without model-supplied bytes', async () => {

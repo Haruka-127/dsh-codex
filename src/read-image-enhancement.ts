@@ -6,7 +6,7 @@ import type { ImageAttachmentRef, ImageMediaType } from '@deepseek-ai/dsh-attach
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
-import { defineTool } from '@deepseek-ai/dsh-tools'
+import { defineTool, ToolArgsError } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-fs'
 import { assertImageCapable } from './image-capability.ts'
@@ -27,6 +27,7 @@ interface ReadImageValue {
     width: number
     height: number
     name?: string
+    originalDimensions?: { width: number; height: number }
   }
 }
 
@@ -38,6 +39,7 @@ function refOf(image: ReadImageValue['image']): ImageAttachmentRef {
     width: image.width,
     height: image.height,
     ...image.name === undefined ? {} : { name: image.name },
+    ...image.originalDimensions === undefined ? {} : { originalDimensions: image.originalDimensions },
   }
 }
 
@@ -102,18 +104,31 @@ export function enhancedReadImageTool(
               width: { type: 'integer', required: true },
               height: { type: 'integer', required: true },
               name: { type: 'string' },
+              originalDimensions: {
+                type: 'object',
+                additionalProperties: false,
+                properties: {
+                  width: { type: 'integer', required: true },
+                  height: { type: 'integer', required: true },
+                },
+              },
             },
           },
         },
       },
-      render: (_args, value) => contentOf(value),
+      render: (args, value) => args.file_path === undefined
+        ? contentOf(value)
+        : original.output.render({ file_path: args.file_path.trim() }, value),
+      presentationMeta: (args, value) => args.file_path === undefined
+        ? { path: value.path }
+        : original.output.presentationMeta?.({ file_path: args.file_path.trim() }, value) ?? { path: value.path },
     },
     isConcurrencySafe: args => args.url !== undefined || original.isConcurrencySafe?.({ file_path: args.file_path }) === true,
     async execute(args, exec) {
       const filePath = args.file_path?.trim()
       const sourceUrl = args.url?.trim()
       if ((filePath === undefined || filePath.length === 0) === (sourceUrl === undefined || sourceUrl.length === 0)) {
-        throw new Error('read_image requires exactly one non-empty file_path or url')
+        throw new ToolArgsError(['read_image requires exactly one non-empty file_path or url'])
       }
       if (filePath !== undefined && filePath.length > 0) {
         return await original.execute({ file_path: filePath }, exec) as ReadImageValue
@@ -143,6 +158,7 @@ export function enhancedReadImageTool(
           width: ref.width,
           height: ref.height,
           ...ref.name === undefined ? {} : { name: ref.name },
+          ...ref.originalDimensions === undefined ? {} : { originalDimensions: ref.originalDimensions },
         },
       }
       if (exec.parent !== undefined) {
@@ -166,25 +182,16 @@ export function enhancedReadImageTool(
 
 interface ScopedEnhancement {
   readonly original: ToolDefinition
+  readonly definition: ToolDefinition
   readonly dispose: () => void
 }
 
-/**
- * Whether one thrown value is Cordis's refusal to create an effect on a
- * disposed scope.
- *
- * The public error code is judged structurally on purpose: when the plugin's
- * `@deepseek-ai/cordis` and the running Host's resolve to different installation
- * copies, the two `CordisError` classes differ, `instanceof` is false for the
- * Host's refusal, and this benign case would escape as a real error.
- * @param error - the value thrown by `agent.ctx.tools.register`.
- * @returns true when the value is the inactive-scope refusal.
- */
-function isInactiveEffect(error: unknown): boolean {
+/** Compare public error codes across different Host and plugin package copies. */
+function hasErrorCode(error: unknown, code: string): boolean {
   return (
     typeof error === 'object' &&
     error !== null &&
-    (error as { code?: unknown }).code === 'INACTIVE_EFFECT'
+    (error as { code?: unknown }).code === code
   )
 }
 
@@ -213,19 +220,24 @@ export function installReadImageEnhancement(
     }
     if (current !== undefined && !refresh) return
     if (current !== undefined) remove(agent)
-    // Resolve the definition this exact agent inherits. Newer DSH presets may
-    // contribute filesystem tools from an ancestor scope instead of the global
-    // layer; registering into agent.ctx then shadows either form uniformly.
-    const original = ctx.tools.get(READ_IMAGE_TOOL_NAME, agent)
-    if (original === undefined) return
-    let dispose: () => void
+    // Only the selected root can resolve the Agent's actual read_image. A
+    // PTC root exposes run_code, not its bindings; do not fall back to an
+    // unscoped original, which would ignore preset/tool restrictions.
     try {
-      dispose = agent.ctx.tools.register(enhancedReadImageTool(ctx, original, publicHttpRuntime))
+      const original = ctx.tools.get(READ_IMAGE_TOOL_NAME, agent)
+      if (original === undefined) return
+      // Steps pin the exact definition they declared. Keep that identity when
+      // unrelated registry changes leave the inherited tool unchanged.
+      const definition = current?.original === original
+        ? current.definition
+        : enhancedReadImageTool(ctx, original, publicHttpRuntime)
+      const dispose = agent.ctx.tools.register(definition)
+      installed.set(agent, { original, definition, dispose })
     } catch (error: unknown) {
-      if (isInactiveEffect(error)) return
+      // Roots can be temporarily absent during bootstrap or composition reload.
+      if (hasErrorCode(error, 'TOOL_REGISTRY_UNAVAILABLE') || hasErrorCode(error, 'INACTIVE_EFFECT')) return
       throw error
     }
-    installed.set(agent, { original, dispose })
   }
 
   const syncAll = (refresh = false): void => {

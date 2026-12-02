@@ -3,15 +3,13 @@ import { dirname, join, parse as parsePath } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 export const COMPATIBILITY_SCHEMA_VERSION = 1 as const
-export const SUPPORTED_NODE_RANGE = '^22.19.0 || >=24.0.0'
-export const SUPPORTED_DSH_PLUGIN_API_VERSION = '0.2.1-rc.2'
-export const SUPPORTED_PI_AI_VERSION = '1.1.0'
+export const SUPPORTED_NODE_RANGE = '^24.22.3 || >=26.13.1'
+export const SUPPORTED_DSH_PLUGIN_API_VERSION = '0.2.3-alpha.3'
+export const SUPPORTED_PI_AI_VERSION = '1.6.0'
 export const PI_AI_PACKAGE = '@earendil-works/pi-ai'
 
 export const DSH_PLUGIN_API_PACKAGES = [
   '@deepseek-ai/dsh-agent',
-  '@deepseek-ai/dsh-api-remotes',
-  '@deepseek-ai/dsh-api-session-controller',
   '@deepseek-ai/dsh-atomic-write',
   '@deepseek-ai/dsh-attachment',
   '@deepseek-ai/dsh-client-store',
@@ -94,23 +92,25 @@ function compareVersion(left: string, right: string): CompatibilityStatus {
   return left === right ? 'compatible' : 'incompatible'
 }
 
-function parseNodeVersion(value: string): [number, number, number] | undefined {
-  const match = /^v?(\d+)\.(\d+)\.(\d+)(?:[-+][0-9A-Za-z.-]+)?$/u.exec(value.trim())
+function parseNodeVersion(value: string): [number, number, number, boolean] | undefined {
+  const match = /^v?(\d+)\.(\d+)\.(\d+)(-[-0-9A-Za-z.]+)?(?:\+[-0-9A-Za-z.]+)?$/u.exec(value.trim())
   if (match === null) return undefined
   const major = Number(match[1])
   const minor = Number(match[2])
   const patch = Number(match[3])
   if (![major, minor, patch].every(Number.isSafeInteger)) return undefined
-  return [major, minor, patch]
+  return [major, minor, patch, match[4] !== undefined]
 }
 
 function nodeStatus(value: string | null | undefined): CompatibilityStatus {
   if (value === undefined || value === null || value.trim() === '') return 'unknown'
   const parsed = parseNodeVersion(value)
   if (parsed === undefined) return 'unknown'
-  const [major, minor, patch] = parsed
-  if (major === 22) return minor > 19 || (minor === 19 && patch >= 0) ? 'compatible' : 'incompatible'
-  return major >= 24 ? 'compatible' : 'incompatible'
+  const [major, minor, patch, prerelease] = parsed
+  if (prerelease) return 'incompatible'
+  if (major === 24) return minor > 22 || (minor === 22 && patch >= 3) ? 'compatible' : 'incompatible'
+  if (major === 26) return minor > 13 || (minor === 13 && patch >= 1) ? 'compatible' : 'incompatible'
+  return major > 26 ? 'compatible' : 'incompatible'
 }
 
 function packageEntry(

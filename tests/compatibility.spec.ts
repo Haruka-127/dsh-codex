@@ -17,10 +17,12 @@ const compatiblePackages = {
 describe('compatibility contract', () => {
   it('keeps the package dependencies aligned with the supported runtime versions', () => {
     const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {
+      engines: { dsh: string; node: string }
       dependencies: Record<string, string>
       peerDependencies: Record<string, string>
       devDependencies: Record<string, string>
     }
+    expect(manifest.engines).toEqual({ dsh: `^${SUPPORTED_DSH_PLUGIN_API_VERSION}`, node: SUPPORTED_NODE_RANGE })
     for (const group of ['dependencies', 'peerDependencies', 'devDependencies'] as const) {
       for (const [name, version] of Object.entries(manifest[group])) {
         if (!name.startsWith('@deepseek-ai/dsh-') && name !== '@earendil-works/pi-ai') continue
@@ -31,12 +33,12 @@ describe('compatibility contract', () => {
   })
 
   it.each([
-    ['@deepseek-ai/dsh-llm', '0.2.0-rc.2'],
-    ['@deepseek-ai/dsh-llm-pi-ai', '0.2.0-rc.2'],
-    ['@earendil-works/pi-ai', '0.87.1'],
+    ['@deepseek-ai/dsh-llm', '0.2.1-rc.2'],
+    ['@deepseek-ai/dsh-llm-pi-ai', '0.2.1-rc.2'],
+    ['@earendil-works/pi-ai', '1.1.0'],
   ] as const)('rejects the previous runtime version of %s', (name, version) => {
     const report = evaluateCompatibility({
-      nodeVersion: 'v24.0.0',
+      nodeVersion: 'v24.22.3',
       packageVersions: { ...compatiblePackages, [name]: version },
     })
     expect(report.status).toBe('incompatible')
@@ -44,11 +46,11 @@ describe('compatibility contract', () => {
   })
 
   it('evaluates the declared Node, DSH API, and pi-ai versions as compatible', () => {
-    const report = evaluateCompatibility({ nodeVersion: 'v22.19.0', packageVersions: compatiblePackages })
+    const report = evaluateCompatibility({ nodeVersion: 'v24.22.3', packageVersions: compatiblePackages })
     expect(report).toEqual({
       schemaVersion: 1,
       status: 'compatible',
-      node: { supported: SUPPORTED_NODE_RANGE, installed: 'v22.19.0', status: 'compatible' },
+      node: { supported: SUPPORTED_NODE_RANGE, installed: 'v24.22.3', status: 'compatible' },
       packages: {
         '@deepseek-ai/dsh-llm': { supported: SUPPORTED_DSH_PLUGIN_API_VERSION, installed: SUPPORTED_DSH_PLUGIN_API_VERSION, status: 'compatible' },
         '@deepseek-ai/dsh-llm-pi-ai': { supported: SUPPORTED_DSH_PLUGIN_API_VERSION, installed: SUPPORTED_DSH_PLUGIN_API_VERSION, status: 'compatible' },
@@ -57,9 +59,22 @@ describe('compatibility contract', () => {
     })
   })
 
+  it.each([
+    ['v22.19.0', 'incompatible'],
+    ['v24.22.2', 'incompatible'],
+    ['v24.22.3-rc.1', 'incompatible'],
+    ['v24.22.3', 'compatible'],
+    ['v25.99.0', 'incompatible'],
+    ['v26.13.0', 'incompatible'],
+    ['v26.13.1', 'compatible'],
+    ['v27.0.0', 'compatible'],
+  ])('evaluates Node %s as %s', (nodeVersion, status) => {
+    expect(evaluateCompatibility({ nodeVersion, packageVersions: compatiblePackages }).node.status).toBe(status)
+  })
+
   it('marks a known version mismatch incompatible', () => {
     const report = evaluateCompatibility({
-      nodeVersion: 'v24.0.0',
+      nodeVersion: 'v24.22.3',
       packageVersions: { ...compatiblePackages, '@earendil-works/pi-ai': '0.82.2' },
     })
     expect(report.status).toBe('incompatible')
@@ -75,7 +90,7 @@ describe('compatibility contract', () => {
 
   it('supports injected package metadata without reading paths or credentials', async () => {
     const report = await detectCompatibility({
-      nodeVersion: 'v24.0.1',
+      nodeVersion: 'v26.13.1',
       readPackageVersion: async name => compatiblePackages[name],
     })
     expect(report.status).toBe('compatible')

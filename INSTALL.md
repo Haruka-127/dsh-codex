@@ -29,7 +29,7 @@ The bundle uses standard dsh plugin APIs. Do not patch, fork, build, or commit c
 
 Run `dsh --version` or `dsh --help`. From a source checkout, run `pnpm dsh --version` or `pnpm dsh --help`. Stop and report the exact launcher failure if it does not run.
 
-This source targets DSH `0.2.1-rc.2` (the npm `next` channel), not the older `latest` channel. If the installed launcher is older, ask the user to upgrade before installing this checkout; do not silently upgrade their dsh installation.
+This source targets Shiguredo DSH `0.2.3-alpha.3` (`75539d934e`) and requires Node.js `^24.22.3 || >=26.13.1`. If the launcher or Node.js is incompatible, stop and ask the user before upgrading either one.
 
 ### 2. Install the bundle
 
@@ -112,10 +112,10 @@ For the `web` profile, start `dsh web` if the user wants the application running
 
 - the root page loads;
 - its boot manifest contains `dsh-codex` and the plugin `client.js` URL;
-- `GET /plugins/dsh-openai-codex/auth/status` returns JSON without credentials;
+- `GET /plugins/dsh-openai-codex/auth/status` returns JSON without credentials for the authenticated DSH owner;
 - Settings contains an **OpenAI Codex** section.
 
-Do not call the login endpoint as a health check because it starts OAuth. The Web composer already owns image paste and drop; do not patch dsh for Ctrl+V. The bundle can extend Harness's `read_image` with HTTP(S) URL input and adds `imagegen`; the current model route must explicitly advertise image input before either tool returns an image. `imagegen.output_path` is optional: without it, the plugin writes a uniquely named PNG in the active workspace. The generated attachment remains available when policy or filesystem capability refuses that write.
+Do not call the login endpoint as a health check because it starts OAuth. The Web composer already owns image paste and drop; do not patch dsh for Ctrl+V. The bundle can extend Harness's native `read_image` with HTTP(S) URL input (PTC keeps its original binding) and adds `imagegen`; the current model route must explicitly advertise image input before either tool returns an image. `imagegen.output_path` is optional: without it, the plugin writes a uniquely named PNG in the active workspace. The generated attachment remains available when policy or filesystem capability refuses that write.
 
 ### 7. Report completion
 

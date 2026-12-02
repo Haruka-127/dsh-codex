@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { SUPPORTED_DSH_PLUGIN_API_VERSION, SUPPORTED_PI_AI_VERSION } from '../src/compatibility.ts'
+import { SUPPORTED_DSH_PLUGIN_API_VERSION, SUPPORTED_NODE_RANGE, SUPPORTED_PI_AI_VERSION } from '../src/compatibility.ts'
 
 const mocked = vi.hoisted(() => ({
   diagnose: vi.fn(),
@@ -133,7 +133,7 @@ describe('dsh-codex CLI', () => {
     mocked.diagnose.mockResolvedValue({
       package: 'dsh-codex',
       version: '0.1.0-alpha.4.8',
-      node: 'v22.19.0',
+      node: 'v24.22.3',
       credentialFile: { path: credentialPath, state: 'owner-only', mode: '600' },
       capabilities: {
         modelProvider: true,
@@ -146,7 +146,7 @@ describe('dsh-codex CLI', () => {
       compatibility: {
         schemaVersion: 1,
         status: 'compatible',
-        node: { supported: '^22.19.0 || >=24.0.0', installed: 'v22.19.0', status: 'compatible' },
+        node: { supported: SUPPORTED_NODE_RANGE, installed: 'v24.22.3', status: 'compatible' },
         packages: {
           '@deepseek-ai/dsh-llm': { supported: SUPPORTED_DSH_PLUGIN_API_VERSION, installed: SUPPORTED_DSH_PLUGIN_API_VERSION, status: 'compatible' },
           '@deepseek-ai/dsh-llm-pi-ai': { supported: SUPPORTED_DSH_PLUGIN_API_VERSION, installed: SUPPORTED_DSH_PLUGIN_API_VERSION, status: 'compatible' },
@@ -167,7 +167,7 @@ describe('dsh-codex CLI', () => {
       schemaVersion: 1,
       package: 'dsh-codex',
       version: '0.1.0-alpha.4.8',
-      node: 'v22.19.0',
+      node: 'v24.22.3',
       credentialFile: { state: 'owner-only', mode: '600' },
       capabilities: {
         modelProvider: true,
@@ -197,7 +197,7 @@ describe('dsh-codex CLI', () => {
     mocked.diagnose.mockResolvedValue({
       package: 'dsh-codex',
       version: '0.1.0-alpha.4.8',
-      node: 'v22.19.0',
+      node: 'v24.22.3',
       credentialFile: { path: '/Users/fixture/.dsh/openai-codex-auth.json', state: 'missing' },
       capabilities: {
         modelProvider: true,
@@ -210,7 +210,7 @@ describe('dsh-codex CLI', () => {
       compatibility: {
         schemaVersion: 1,
         status: 'incompatible',
-        node: { supported: '^22.19.0 || >=24.0.0', installed: 'v22.19.0', status: 'compatible' },
+        node: { supported: SUPPORTED_NODE_RANGE, installed: 'v24.22.3', status: 'compatible' },
         packages: {
           '@deepseek-ai/dsh-llm': { supported: SUPPORTED_DSH_PLUGIN_API_VERSION, installed: '0.1.0-rc.6', status: 'incompatible' },
           '@deepseek-ai/dsh-llm-pi-ai': { supported: SUPPORTED_DSH_PLUGIN_API_VERSION, installed: '0.1.0-rc.6', status: 'incompatible' },

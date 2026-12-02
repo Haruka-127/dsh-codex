@@ -92,7 +92,10 @@ export async function diagnoseOpenAICodex(
   if (state === 'unreadable-metadata') hints.push('Harness could not inspect the OAuth file metadata; check the parent directory and file ownership.')
   if (providerConflict) hints.push(openAICodexConflictMessage())
   if (!providerConflict) hints.push('If Harness reports a duplicate openai-codex adapter, remove the legacy bundle or manual provider row.')
-  if (compatibility.status === 'incompatible') {
+  if (compatibility.node.status === 'incompatible') {
+    hints.push(`Unsupported Node.js version: use ${compatibility.node.supported}, then run doctor again.`)
+  }
+  if (Object.values(compatibility.packages).some(entry => entry.status === 'incompatible')) {
     hints.push(`Compatibility mismatch: install the declared DSH plugin API versions and pin @earendil-works/pi-ai to ${SUPPORTED_PI_AI_VERSION}, then run doctor again; no files are changed automatically.`)
   } else if (compatibility.status === 'unknown') {
     hints.push('Compatibility is unknown: verify the declared DSH plugin API and @earendil-works/pi-ai versions, then run doctor again.')
