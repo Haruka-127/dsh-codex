@@ -25,11 +25,11 @@ export const OPENAI_CODEX_BASE_URL = 'https://chatgpt.com/backend-api/codex'
 /** Standalone search endpoint used by the official Codex client. */
 export const OPENAI_CODEX_SEARCH_URL = `${OPENAI_CODEX_BASE_URL}/alpha/search`
 
-/** Default model used by the standalone search endpoint. */
-export const DEFAULT_OPENAI_CODEX_SEARCH_MODEL = 'gpt-5.6-sol'
+/** Search fallback when the initiating agent has no Codex model. */
+export const DEFAULT_OPENAI_CODEX_SEARCH_MODEL = 'gpt-6.2-sol'
 
-/** Default search mode, matching the official local Codex client. */
-export const DEFAULT_OPENAI_CODEX_SEARCH_MODE = 'cached'
+/** Allow live web access by default for all conversation providers. */
+export const DEFAULT_OPENAI_CODEX_SEARCH_MODE = 'live'
 
 /** Default provider search-context size. */
 export const DEFAULT_OPENAI_CODEX_SEARCH_CONTEXT_SIZE = 'medium'

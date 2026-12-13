@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
   detectCompatibility,
+  DSH_PLUGIN_API_PACKAGES,
   evaluateCompatibility,
   SUPPORTED_DSH_PLUGIN_API_VERSION,
   SUPPORTED_NODE_RANGE,
@@ -23,6 +24,10 @@ describe('compatibility contract', () => {
       devDependencies: Record<string, string>
     }
     expect(manifest.engines).toEqual({ dsh: `^${SUPPORTED_DSH_PLUGIN_API_VERSION}`, node: SUPPORTED_NODE_RANGE })
+    const runtime = { ...manifest.dependencies, ...manifest.peerDependencies }
+    expect([...DSH_PLUGIN_API_PACKAGES].sort()).toEqual(
+      Object.keys(runtime).filter(name => name.startsWith('@deepseek-ai/dsh-')).sort(),
+    )
     for (const group of ['dependencies', 'peerDependencies', 'devDependencies'] as const) {
       for (const [name, version] of Object.entries(manifest[group])) {
         if (!name.startsWith('@deepseek-ai/dsh-') && name !== '@earendil-works/pi-ai') continue
@@ -33,9 +38,9 @@ describe('compatibility contract', () => {
   })
 
   it.each([
-    ['@deepseek-ai/dsh-llm', '0.2.1-rc.2'],
-    ['@deepseek-ai/dsh-llm-pi-ai', '0.2.1-rc.2'],
-    ['@earendil-works/pi-ai', '1.1.0'],
+    ['@deepseek-ai/dsh-llm', '0.2.3-alpha.3'],
+    ['@deepseek-ai/dsh-llm-pi-ai', '0.2.3-alpha.3'],
+    ['@earendil-works/pi-ai', '1.6.0'],
   ] as const)('rejects the previous runtime version of %s', (name, version) => {
     const report = evaluateCompatibility({
       nodeVersion: 'v24.22.3',

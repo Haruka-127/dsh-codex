@@ -34,6 +34,7 @@ export interface ModelCatalogEntry {
   id: string;
   name: string;
   contextWindow: number;
+  supportsFastMode?: boolean;
 }
 
 /** Live subset advertised through dsh model discovery. */
@@ -62,11 +63,13 @@ interface OpenAICodexPreferences
   extends
     ImageToolPreferences,
     ResponseApiPreferences,
-    ModelCatalogPreferences,
     ContextWindowPreferences,
     FastModePreferences,
     ModelFallbackPreferences,
-    ProxyPreferences {}
+    ProxyPreferences {
+  /** Unset follows live discovery. An explicit empty selection hides every model. */
+  models: string[] | undefined;
+}
 
 /** Defaults keep generic vision-model interoperability enabled. */
 export const DEFAULT_IMAGE_TOOL_PREFERENCES: ImageToolPreferences = {
@@ -126,9 +129,7 @@ export class ImageToolPolicy {
       ...DEFAULT_MODEL_FALLBACK_PREFERENCES,
       ...DEFAULT_PROXY_PREFERENCES,
       ...base,
-      models: [...(
-        base.models ?? this.modelCatalog.map((model) => model.id)
-      )],
+      models: base.models?.slice(),
     };
   }
 
@@ -150,11 +151,7 @@ export class ImageToolPolicy {
 
   /** Apply values committed in place by Harness's volatile configuration path. */
   refresh(base: Partial<OpenAICodexPreferences>): void {
-    this.replace({
-      ...this.current,
-      ...base,
-      models: [...(base.models ?? this.current.models)],
-    });
+    this.replace({ ...this.current, ...base });
   }
 
   /** Return a detached settings projection for the browser. */
@@ -273,9 +270,10 @@ export class ImageToolPolicy {
 
   /** Return available models and the live discovery subset for the browser. */
   modelCatalogSnapshot(): ModelCatalogSettings {
+    const availableModels = this.modelCatalog.map(model => ({ ...model }));
     return {
-      availableModels: this.modelCatalog.map((model) => ({ ...model })),
-      models: this.normalizeModels(this.current.models),
+      availableModels,
+      models: this.normalizeModels(availableModels, this.current.models),
     };
   }
 
@@ -284,13 +282,14 @@ export class ImageToolPolicy {
     patch: Partial<ModelCatalogPreferences>
   ): Promise<ModelCatalogSettings> {
     if (patch.models === undefined) return this.modelCatalogSnapshot();
-    const availableIds = new Set(this.modelCatalog.map((model) => model.id));
+    const catalog = this.modelCatalog;
+    const availableIds = new Set(catalog.map((model) => model.id));
     const unavailableSelections = [
-      ...new Set(this.current.models.filter((id) => !availableIds.has(id))),
+      ...new Set(this.current.models?.filter((id) => !availableIds.has(id))),
     ];
     await this.commit({
       models: [
-        ...this.normalizeModels(patch.models),
+        ...this.normalizeModels(catalog, patch.models),
         ...unavailableSelections,
       ],
     });
@@ -312,7 +311,7 @@ export class ImageToolPolicy {
   private replace(next: OpenAICodexPreferences): void {
     // Keep saved ids if the optional Codex cache is temporarily unavailable.
     // Discovery filters against the current catalog without deleting preferences.
-    next = { ...next, models: [...next.models] };
+    next = { ...next, models: next.models?.slice() };
     const imageChanged =
       next.modifyReadImage !== this.current.modifyReadImage ||
       next.shareImagegenWithOtherModels !==
@@ -336,9 +335,13 @@ export class ImageToolPolicy {
     await this.persist(patch);
   }
 
-  private normalizeModels(models: readonly string[]): string[] {
+  private normalizeModels(
+    catalog: readonly ModelCatalogEntry[],
+    models: readonly string[] | undefined
+  ): string[] {
+    if (models === undefined) return catalog.map(model => model.id);
     const selected = new Set(models);
-    return this.modelCatalog
+    return catalog
       .filter((model) => selected.has(model.id))
       .map((model) => model.id);
   }

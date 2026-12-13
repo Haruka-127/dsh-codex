@@ -44,7 +44,7 @@ describe('OpenAI Codex real composition', () => {
     const patches = parseEntryYaml(await readFile(new URL('../cordis.patch.yml', import.meta.url), 'utf8')) as PatchOptions[]
     patches.push({ id: 'llm-openai-codex', config: {
       contextWindow: 512_000,
-      models: ['gpt-5.6-luna', 'gpt-5.6-terra'],
+      models: ['gpt-6-luna', 'gpt-6.1-terra'],
     } })
 
     const ctx = new Context()
@@ -74,20 +74,22 @@ describe('OpenAI Codex real composition', () => {
 
     const entries = [...ctx.loader.entries()].map(candidate => candidate.options)
     expect(entries).toEqual(expect.arrayContaining([
-      expect.objectContaining({ id: 'agent-default-model', config: { provider: 'openai-codex', model: 'gpt-5.6-sol' } }),
+      expect.objectContaining({ id: 'agent-default-model', config: { provider: 'openai-codex', model: 'gpt-6.3-astra' } }),
       expect.objectContaining({ id: 'web', config: { searchProvider: 'openai-codex' } }),
       expect.objectContaining({ id: 'openai-codex-tui', name: 'dsh-codex/tui' }),
     ]))
     expect(ctx.llm.listProviders()).toEqual([{ id: 'openai-codex', name: 'OpenAI Codex' }])
     const models = await ctx.llm.listModels('openai-codex')
-    expect(models.map(model => model.id)).toEqual(['gpt-5.6-terra', 'gpt-5.6-luna'])
-    await expect(ctx.llm.resolveModelInfo('openai-codex', 'gpt-5.6-luna')).resolves.toMatchObject({
+    expect(models.map(model => model.id)).toEqual(['gpt-6.1-terra', 'gpt-6-luna'])
+    await expect(ctx.llm.resolveModelInfo('openai-codex', 'gpt-6-luna')).resolves.toMatchObject({
       context: { contextWindow: 512_000 },
     })
 
     const entry = [...ctx.loader.entries()].find(candidate => candidate.options.name === 'dsh-codex')
     if (entry === undefined) throw new Error('OpenAI Codex Loader entry missing')
     if (entry.fiber === undefined) throw new Error('OpenAI Codex plugin fiber missing')
+    // A profile's config replaces the bundle config, so an omitted mode must still resolve to live.
+    expect(OpenAICodex.Config(entry.options.config).searchMode).toBe('live')
     await entry.fiber.dispose()
     expect(ctx.llm.listProviders()).toEqual([])
   })

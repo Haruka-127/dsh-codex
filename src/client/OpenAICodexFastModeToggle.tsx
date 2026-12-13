@@ -17,7 +17,7 @@ export interface OpenAICodexFastModeToggleInjected {
 }
 
 interface FastModeState {
-  readonly status: 'loading' | 'ready' | 'error'
+  readonly status: 'loading' | 'ready' | 'error' | 'unsupported'
   readonly enabled: boolean
 }
 
@@ -30,20 +30,20 @@ function readEnabled(value: unknown): boolean | undefined {
   return value['enabled']
 }
 
-function isEligible(state: ModelDirectoryState): boolean {
+function eligibleModel(state: ModelDirectoryState): string | undefined {
   const current = state.current
   return state.status === 'ready'
     && current?.provider === CODEX_PROVIDER
     && typeof current.model === 'string'
-    && current.model.startsWith('gpt-')
+    && current.model.startsWith('gpt-') ? current.model : undefined
 }
 
 function subscribeDirectory(directory: SnapshotStore<ModelDirectoryState>, listener: () => void): () => void {
   return directory.subscribe(listener)
 }
 
-function requestUrl(sessionId: string): string {
-  return `${OPENAI_CODEX_FAST_MODE_PATH}?sessionId=${encodeURIComponent(sessionId)}`
+function requestUrl(sessionId: string, model: string): string {
+  return `${OPENAI_CODEX_FAST_MODE_PATH}?sessionId=${encodeURIComponent(sessionId)}&model=${encodeURIComponent(model)}`
 }
 
 /**
@@ -61,7 +61,7 @@ export function OpenAICodexFastModeToggle({
     () => directory.getSnapshot(),
     () => directory.getSnapshot(),
   )
-  const eligible = isEligible(directoryState)
+  const model = eligibleModel(directoryState)
   const [state, setState] = useState<FastModeState>({ status: 'loading', enabled: false })
   const [tooltipVisible, setTooltipVisible] = useState(false)
   const controllerRef = useRef<AbortController | undefined>(undefined)
@@ -72,7 +72,7 @@ export function OpenAICodexFastModeToggle({
   useEffect(() => {
     controllerRef.current?.abort()
     controllerRef.current = undefined
-    if (!eligible) {
+    if (model === undefined) {
       setState({ status: 'loading', enabled: false })
       return
     }
@@ -82,14 +82,19 @@ export function OpenAICodexFastModeToggle({
     setState({ status: 'loading', enabled: false })
     void (async () => {
       try {
-        const response = await fetch(requestUrl(sessionId), {
+        const response = await fetch(requestUrl(sessionId, model), {
           method: 'GET',
           credentials: 'same-origin',
           headers: { accept: 'application/json' },
           signal: controller.signal,
         })
-        const enabled = response.ok ? readEnabled(await response.json().catch(() => undefined)) : undefined
+        const result: unknown = response.ok ? await response.json().catch(() => undefined) : undefined
         if (!disposed && !controller.signal.aborted) {
+          if (isRecord(result) && result['supported'] === false) {
+            setState({ status: 'unsupported', enabled: false })
+            return
+          }
+          const enabled = readEnabled(result)
           setState(enabled === undefined
             ? { status: 'error', enabled: false }
             : { status: 'ready', enabled })
@@ -105,9 +110,9 @@ export function OpenAICodexFastModeToggle({
       controller.abort()
       if (controllerRef.current === controller) controllerRef.current = undefined
     }
-  }, [eligible, sessionId])
+  }, [model, sessionId])
 
-  if (!eligible) return null
+  if (model === undefined || state.status === 'unsupported') return null
 
   const busy = state.status !== 'ready'
   const title = state.status === 'loading'

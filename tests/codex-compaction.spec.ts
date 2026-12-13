@@ -211,6 +211,7 @@ describe('OpenAI Codex compaction request', () => {
       reasoningItem,
       {
         type: 'function_call',
+        status: 'completed',
         id: 'fc_1',
         call_id: 'call_1',
         name: 'read_file',
@@ -268,7 +269,7 @@ describe('OpenAI Codex compaction request', () => {
     const compacted = new BlockAssembler()
     for await (const chunk of ctx.llm.stream({
       provider: 'openai-codex',
-      model: 'gpt-5.6-sol',
+      model: 'gpt-6.3-astra',
       purpose: 'compaction',
       system: 'Preserve durable context.',
       tools: [{ name: 'read_file', description: 'Read a file.', parameters: { type: 'object', properties: {} } }],
@@ -283,13 +284,13 @@ describe('OpenAI Codex compaction request', () => {
     })) compacted.push(chunk)
     const marker = compacted.message({
       provider: 'openai-codex',
-      model: 'gpt-5.6-sol',
+      model: 'gpt-6.3-astra',
     }).content
 
     const continued = new BlockAssembler()
     for await (const chunk of ctx.llm.stream({
       provider: 'openai-codex',
-      model: 'gpt-5.6-sol',
+      model: 'gpt-6.3-astra',
       system: 'Preserve durable context.',
       messages: [
         createUserMessage({
@@ -308,9 +309,9 @@ describe('OpenAI Codex compaction request', () => {
     const compactBody = requestJson(requests[0]!.init)
     const compactHeaders = new Headers(requests[0]!.init.headers)
     expect(compactHeaders.get('thread-id')).toBe('session-native-compact')
-    expect(compactHeaders.get('x-codex-routing-hint')).toBe('model=gpt-5.6-sol')
+    expect(compactHeaders.get('x-codex-routing-hint')).toBe('model=gpt-6.3-astra')
     expect(compactBody).toMatchObject({
-      model: 'gpt-5.6-sol',
+      model: 'gpt-6.3-astra',
       store: false,
       stream: true,
       instructions: 'Preserve durable context.',
@@ -336,7 +337,7 @@ describe('OpenAI Codex compaction request', () => {
 
   it.each([false, true])('preserves transcript prompt and tool updates during native compaction (mid-conversation support: %s)', async supportsMidConvoSystemMessages => {
     const provider = openaiCodexProvider()
-    const baseModel = provider.getModels().find(model => model.id === 'gpt-5.6-sol')
+    const baseModel = provider.getModels().find(model => model.id === 'gpt-6.3-astra')
     if (baseModel === undefined) throw new Error('Codex model is missing')
     const model = { ...baseModel, compat: { ...baseModel.compat, supportsMidConvoSystemMessages } }
     const originalTool = { name: 'old_tool', description: 'Old tool.', parameters: { type: 'object', properties: {} } } as Tool
@@ -432,7 +433,7 @@ describe('OpenAI Codex compaction request', () => {
     const assembler = new BlockAssembler()
     for await (const chunk of ctx.llm.stream({
       provider: 'openai-codex',
-      model: 'gpt-5.6-sol',
+      model: 'gpt-6.3-astra',
       purpose: 'compaction',
       system: 'Preserve durable context.',
       messages: [
@@ -447,7 +448,7 @@ describe('OpenAI Codex compaction request', () => {
 
     expect(assembler.message({
       provider: 'openai-codex',
-      model: 'gpt-5.6-sol',
+      model: 'gpt-6.3-astra',
     }).content).toEqual([{ type: 'text', text: 'fallback summary' }])
     expect(requests.map(request => request.url)).toEqual([
       'https://chatgpt.com/backend-api/codex/responses',

@@ -4,8 +4,8 @@ import { fileURLToPath } from 'node:url'
 
 export const COMPATIBILITY_SCHEMA_VERSION = 1 as const
 export const SUPPORTED_NODE_RANGE = '^24.22.3 || >=26.13.1'
-export const SUPPORTED_DSH_PLUGIN_API_VERSION = '0.2.3-alpha.3'
-export const SUPPORTED_PI_AI_VERSION = '1.6.0'
+export const SUPPORTED_DSH_PLUGIN_API_VERSION = '0.3.0-rc.1'
+export const SUPPORTED_PI_AI_VERSION = '1.10.0'
 export const PI_AI_PACKAGE = '@earendil-works/pi-ai'
 
 export const DSH_PLUGIN_API_PACKAGES = [
@@ -14,12 +14,14 @@ export const DSH_PLUGIN_API_PACKAGES = [
   '@deepseek-ai/dsh-attachment',
   '@deepseek-ai/dsh-client-store',
   '@deepseek-ai/dsh-client-ui-renderer',
+  '@deepseek-ai/dsh-client-ui-session',
+  '@deepseek-ai/dsh-commands',
+  '@deepseek-ai/dsh-fs',
   '@deepseek-ai/dsh-home-paths',
   '@deepseek-ai/dsh-host-webserver',
   '@deepseek-ai/dsh-http-proxy',
   '@deepseek-ai/dsh-llm',
   '@deepseek-ai/dsh-llm-pi-ai',
-  '@deepseek-ai/dsh-fs',
   '@deepseek-ai/dsh-session',
   '@deepseek-ai/dsh-session-format-catalog',
   '@deepseek-ai/dsh-settings',

@@ -42,7 +42,7 @@ export interface OpenAICodexServiceOptions
     ProxyPreferences {
   credentialFile?: string;
   settingsNamespace?: string;
-  models?: string[];
+  models?: string[] | undefined;
   modelCatalog: readonly ModelCatalogEntry[] | (() => readonly ModelCatalogEntry[]);
 }
 
@@ -77,18 +77,15 @@ export class OpenAICodexService {
     this.proxy = new OpenAICodexProxyTransport(() =>
       this.policy.proxySnapshot()
     );
-    void this.proxy.apply().catch((error: unknown) => {
-      process.stderr.write(
-        `[dsh-codex] failed to apply proxy settings: ${error instanceof Error ? error.message : String(error)}\n`
-      );
-    });
-    this.stopProxyWatch = this.policy.watchProxyPreferences(() => {
+    const applyProxy = () => {
       void this.proxy.apply().catch((error: unknown) => {
         process.stderr.write(
           `[dsh-codex] failed to apply proxy settings: ${error instanceof Error ? error.message : String(error)}\n`
         );
       });
-    });
+    };
+    applyProxy();
+    this.stopProxyWatch = this.policy.watchProxyPreferences(applyProxy);
   }
 
   /** Bind browser writes to the owning plugin entry in the active profile. */

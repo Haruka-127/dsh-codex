@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import { normalizeContext } from '@earendil-works/pi-ai'
 import type { AssistantMessageEventStream, TranscriptContext as PiContext, Model, Provider, SimpleStreamOptions } from '@earendil-works/pi-ai'
-import { OPENAI_CODEX_LUNA_RESERVE_MODEL, withOpenAICodexFastMode } from '../src/adapter.ts'
+import { mergeOpenAICodexModels, OPENAI_CODEX_LUNA_RESERVE_MODEL } from '../src/model-catalog.ts'
+import { withOpenAICodexFastMode } from '../src/adapter.ts'
 import {
   FastModeRegistry,
   OPENAI_CODEX_FAST_MODE_MAX_SESSION_ID_LENGTH,
@@ -107,6 +108,19 @@ describe('OpenAI Codex Fast Mode adapter boundary', () => {
     const wrapped = withOpenAICodexFastMode(fixture.provider, registry)
     wrapped.streamSimple(model('other-provider'), transcript, { sessionId: 'session-a' })
     expect(fixture.streamSimple).toHaveBeenCalledWith(expect.anything(), expect.anything(), { sessionId: 'session-a' })
+  })
+
+  it('respects service tiers from the Codex catalog even when Fast Mode is forced', () => {
+    const fixture = providerFixture()
+    const wrapped = withOpenAICodexFastMode(fixture.provider, undefined, () => true)
+    const [standard, fast] = mergeOpenAICodexModels([model('openai-codex', 'gpt-6-luna')], { models: [
+      { slug: 'gpt-6-luna', visibility: 'list', context_window: 272000, service_tiers: [] },
+      { slug: 'gpt-future', visibility: 'list', context_window: 272000, service_tiers: [{ id: 'priority' }] },
+    ] })
+    wrapped.streamSimple(standard!, transcript, {})
+    expect(fixture.streamSimple).toHaveBeenLastCalledWith(standard, transcript, {})
+    wrapped.streamSimple(fast!, transcript, {})
+    expect(fixture.streamSimple).toHaveBeenLastCalledWith(fast, transcript, { onPayload: expect.any(Function) })
   })
 
   it('does not spend the priority tier on Luna Reserve recovery requests', () => {

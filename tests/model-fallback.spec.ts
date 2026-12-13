@@ -3,7 +3,7 @@ import { agentEvents } from "@deepseek-ai/dsh-agent";
 import type { Agent } from "@deepseek-ai/dsh-agent";
 import type { LlmCallConfig, LlmResolvedModelInfo } from "@deepseek-ai/dsh-llm";
 import { describe, expect, it, vi } from "vitest";
-import { OPENAI_CODEX_LUNA_RESERVE_MODEL } from "../src/adapter.ts";
+import { OPENAI_CODEX_LUNA_RESERVE_MODEL } from "../src/model-catalog.ts";
 import {
   openAICodexFallbackCandidates,
   installOpenAICodexModelFallback,

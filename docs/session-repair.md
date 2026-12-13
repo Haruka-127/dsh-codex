@@ -24,7 +24,7 @@ The command defaults to a dry run and recursively scans `$DSH_HOME/sessions`. Yo
 
 - The source must be a canonical `session[.vN].jsonl` or `session[.vN].jsonl.zstd` file, a single-link regular file, and owner-only on POSIX.
 - Recursive discovery never follows symlinked directories. If both encodings exist for the newest version, the Session is reported as ambiguous instead of guessed.
-- v0, v1, and v2 sources are supported. The 0.3.0 command targets DSH 0.1.5's current v3 format.
+- v0, v1, and v2 sources are supported. The command targets the v3 historical format.
 - The source path, bytes, and file identity are never changed or deleted.
 - The target is a sibling `session.v3.jsonl` or `session.v3.jsonl.zstd`, preserving the source encoding.
 - Publication uses a fully written and synced same-directory temporary file followed by exclusive hard-link creation. An existing target is never overwritten.
@@ -98,7 +98,7 @@ For each retired event, the command first validates the exact Codex request stru
 The command then:
 
 1. substitutes a unique, cardinality-preserving internal marker for each retired event;
-2. sends the complete historical Session through DSH 0.1.5's official adjacent format catalog;
+2. sends the complete historical Session through the installed DSH historical format catalog;
 3. lets the official migrations fold streams and remap Session sequence references;
 4. restores the original Codex event data at the migrated marker position with `ignorable: true`;
 5. validates and encodes the complete v3 artifact;
@@ -134,5 +134,5 @@ Never rename the historical source to the v3 target and never edit compressed by
 - The command repairs only `web/openai-codex-search-llm-request`; it does not bypass corruption or other unknown required events.
 - It does not rewrite v3 files.
 - It materializes the selected compressed bytes, decoded JSONL, and final logical artifact during the operation. Very large Sessions require corresponding free memory.
-- With DSH 0.1.7-rc.2, the repair deliberately still publishes v3. The Harness persistence layer owns the relationship-aware v3-to-v4 migration and can gather the required child-session facts; this standalone repair command must not invent them.
+- The repair stops at v3. The Harness persistence layer owns the relationship-aware v3-to-v4 migration and can gather the required child-session facts; this standalone repair command must not invent them.
 - dsh-codex 0.3.0 no longer writes new copies of the retired event. The command is temporary compatibility tooling for earlier releases.

@@ -55,23 +55,23 @@ dsh plugin --profile web exec dsh-codex logout
 dsh plugin --profile dsh-tui add dsh-codex
 ```
 
-重新启动 TUI 后，`/model` 会列出 `openai-codex` 的模型；没有显式模型配置或已保存选择时，TUI 会采用 bundle 注册的 `gpt-5.6-sol`。`/codex status|login|logout|usage|config` 用于管理账号与查看配置；`/codex set backend-fallback on|off` 控制自动模型恢复，其余开关可通过 `/codex set` 查看。`/codex login` 会给出浏览器链接，远端终端可用 `/codex login device` 获取设备码。TUI 的 `/settings` 也通过同一个 dsh 设置命名空间编辑 Codex 的标量设置；模型可见性与代理 URL 仍在 Web 设置页编辑。两个界面共用凭据和实时偏好。
+重新启动 TUI 后，`/model` 会列出 `openai-codex` 的模型；没有显式模型配置或已保存选择时，TUI 会采用 bundle 注册的 `gpt-6.3-astra`。`/codex status|login|logout|usage|config` 用于管理账号与查看配置；`/codex set backend-fallback on|off` 控制自动模型恢复，其余开关可通过 `/codex set` 查看。`/codex login` 会给出浏览器链接，远端终端可用 `/codex login device` 获取设备码。TUI 的 `/settings` 也通过同一个 dsh 设置命名空间编辑 Codex 的标量设置；模型可见性与代理 URL 仍在 Web 设置页编辑。两个界面共用凭据和实时偏好。
 
 Codex、Claude Code 及其他自动化 agent 应直接遵循 [INSTALL.md](INSTALL.md)。它是一份完整且可重复执行的 runbook，不要求安装者阅读源码或设计文档。
 
-bundle 会为新建 agent 选择 `openai-codex` / `gpt-5.6-sol`，并选择 Codex 搜索提供方。dsh settings 中已经保存的模型仍然优先；模型选择器可以切换到当前账号可用的其他 Codex 模型。
+bundle 会为新建 agent 选择 `openai-codex` / `gpt-6.3-astra`，并选择 Codex 搜索提供方。dsh settings 中已经保存的模型仍然优先；模型选择器可以切换到当前账号可用的其他 Codex 模型。
 
 自动模型回退默认关闭。启用 **设置 → OpenAI Codex** 中的开关后，插件只会遵循 OpenAI 为当前账号返回的恢复指令：普通恢复按后端给出的替代模型顺序选择；`luna_reserve` 指令则解析官方隐藏的 `gpt-reserve` 路由，并沿用 Luna 的上下文、推理与图片能力。该决定发生在 dsh 准备重试之前，因此实际模型、上下文预算、图片准入与 Session 请求头保持一致。视觉路由绝不会回退到纯文本模型，附件、`read_image` 与 `imagegen` 会继续可用。没有兼容回退或额度刷新失败时，原始额度错误会继续交给 Harness 的正常重试路径。`imagegen` 与该切换相互独立，并使用设置页中选定的图片后端。
 
 ## 模型目录
 
-插件会读取 Codex CLI/Desktop 的 `models_cache.json`，补充 pi-ai 尚未收录的新模型，并使用缓存中的名称、输入能力、推理档位和默认 `context_window`。查找顺序为 `DSH_CODEX_MODELS_CACHE` 指定的文件、`CODEX_HOME/models_cache.json`、`~/.codex/models_cache.json`。只导入 `visibility: list` 的有效条目；缓存中声明的最大可扩展窗口不会自动替换默认容量。
+随包目录与 [Codex CLI 0.177.4](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/models-manager/models.json) 保持一致。新建 agent 默认使用 GPT-6.3 Astra，Codex 默认上下文窗口为 272K tokens。GPT-6.2 Sol 和 GPT-6.1 Terra 默认为 500K。插件提供 DSH 的 pi-ai 适配器支持的文本、图片和推理选项。
 
-缓存由 Codex CLI/Desktop 刷新；模型发现只读取模型元数据，不依赖启动 Codex 子进程。除非显式配置 `credentialFile`（见下文），OAuth 登录仍相互独立。更新 Codex 并打开一次后，再打开插件模型设置或刷新模型列表即可发现变化。缓存缺失、损坏或正在写入时保留最近可用目录；首次启动没有缓存时使用随包目录（含 GPT-6 Astra、Sol 与 Luna）。目录元数据不保证当前 dsh 登录账号拥有相应模型权限。
+插件读取 Codex CLI/Desktop 模型缓存中的元数据。优先使用 `DSH_CODEX_MODELS_CACHE` 指定的路径，否则使用 `CODEX_HOME/models_cache.json` 或 `~/.codex/models_cache.json`。有效的 `visibility: list` 条目可以添加模型或更新名称、优先级、能力与默认 `context_window`。选择器隐藏标为 `hide` 或 `none` 的条目。最大可扩展窗口不会替换默认容量。
 
-已保存的模型选择会保留。新增模型可以在下面的设置中启用；缓存暂时不可用不会删除已保存的模型 ID。新发现模型若没有随包价格信息，用量价格估算为 0，不能把它理解为该模型免费。
+Codex 负责刷新缓存。重新打开模型设置或刷新列表即可查看变化。缓存缺失或损坏时会保留最近可用的目录，首次启动没有缓存时使用 pi-ai 随包模型。发现模型时不会启动 Codex，也不会读取其凭据。登录 dsh 的账号可能有不同的模型权限。
 
-默认情况下，模型选择器会展示完整的 `openai-codex` 目录。打开 **设置 → OpenAI Codex**，通过模型复选框选择需要显示的条目。该选择实时生效并持久保存；修改后 dsh 会刷新 Web 与 TUI 的模型目录。
+选择器默认跟随实时目录。在 **设置 → OpenAI Codex** 保存模型选择后，即使模型暂时不可用，也会保留已选 ID。新发现的模型可在此处手动勾选。没有随包价格信息的模型费用估算为 0，不代表模型免费。
 
 也可以在 `llm-openai-codex` 条目上通过 `models` 设置初始子集，并保持提供方原有顺序：
 
@@ -80,7 +80,7 @@ bundle 会为新建 agent 选择 `openai-codex` / `gpt-5.6-sol`，并选择 Code
   config:
     models:
       - gpt-6-luna
-      - gpt-6-sol
+      - gpt-6.2-sol
 ```
 
 复选框与 `models` 设置都只控制模型发现。现有会话已经保存或显式指定的隐藏模型仍可解析，因此收窄选择器不会破坏旧记录。省略 `models` 时初始展示完整目录；空列表表示不展示任何模型。
@@ -125,7 +125,7 @@ bundle 会为新建 agent 选择 `openai-codex` / `gpt-5.6-sol`，并选择 Code
 
 `read_image` 在返回实际图片块之前，会先验证图片并把字节持久化为 dsh 附件。本地路径原样委托给 Harness，继续沿用当前文件系统和沙箱行为；URL 扩展会限制重定向次数与下载字节数，拒绝内嵌凭据和本地／私网／特殊网络目标，并在每一跳把连接固定到已经验证的公网地址。
 
-对符合条件的 Codex GPT 会话，Web 输入框还会显示仅对当前会话生效的 Fast Mode 开关。开启后只为该会话加入提供方的 priority service tier，不会修改已保存的模型设置；旁边的额度条显示对应的每周额度和提供方声明的重置时间。设置页另有默认关闭的 **默认强制开启 1.5 倍速** 开关，开启后所有会话默认使用 1.5 倍速，无需逐会话点击开关，但额度消耗更快。
+Web 输入框在每周额度与重置时间旁显示 Fast Mode 开关。开启后仅当前会话使用 priority 服务层。设置页的 **默认强制开启快速模式** 会让所有支持的会话使用快速模式，默认关闭。快速模式会消耗更多额度。Luna Reserve 和 Codex 服务层列表中没有 priority 的模型不会使用快速模式。
 
 ## 搜索
 
@@ -142,8 +142,8 @@ bundle 会为新建 agent 选择 `openai-codex` / `gpt-5.6-sol`，并选择 Code
 
 | 字段 | 默认值 | 可选值 |
 |---|---:|---|
-| `searchModel` | `gpt-5.6-sol` | Codex 模型 id |
-| `searchMode` | `cached` | `cached`、`indexed`、`live` |
+| `searchModel` | 当前会话的 Codex 模型，其他情况使用 `gpt-6.2-sol` | 可指定 Codex 模型 ID 覆盖默认选择 |
+| `searchMode` | `live` | `cached`、`indexed`、`live` |
 | `searchContextSize` | `medium` | `low`、`medium`、`high` |
 | `searchMaxOutputTokens` | `10000` | 正整数 |
 
@@ -179,9 +179,9 @@ dsh 登录默认与 Codex CLI／Desktop 相互独立：
 
 ## 兼容性说明
 
-- 当前源码面向 Shiguredo DSH `0.2.3-alpha.3` checkout（`75539d934e`），并使用其正式的 volatile settings 与 `dsh-http-proxy` 实现。同时使用 `@earendil-works/pi-ai` `1.6.0`；adapter 仍会在读取历史时迁移旧版 pi-ai replay envelope，因此升级后已有 reasoning／tool 元数据可继续使用。不再依赖已移除的 `dsh-invariants` 服务；旧的 `dsh-codex/invariant` 入口保留为空操作，以兼容现有配置。
+- 当前源码面向 Shiguredo DSH `0.3.0-rc.1` checkout（`22ade1cca4`），并使用其正式的 volatile settings 与 `dsh-http-proxy` 实现。同时使用 `@earendil-works/pi-ai` `1.10.0`；adapter 仍会在读取历史时迁移旧版 pi-ai replay envelope，因此升级后已有 reasoning／tool 元数据可继续使用。不再依赖已移除的 `dsh-invariants` 服务；旧的 `dsh-codex/invariant` 入口保留为空操作，以兼容现有配置。
 - 请使用 Node.js `^24.22.3 || >=26.13.1`。浏览器客户端需要 DSH 提供的 React 19 运行时。
-- pi-ai 不再内置 `gpt-5.5`。如果 Codex 模型缓存中也没有它，请在设置 → OpenAI Codex 中改选已列出的模型。
+- [OpenAI 的 Codex 模型停用说明](https://learn.chatgpt.com/docs/models) 建议将 `gpt-5.6-sol` 换为 `gpt-6.2-sol`，将 `gpt-5.6-terra` 换为 `gpt-6.1-terra`。两个旧 ID 仍可供已有会话解析，只有当 Codex 缓存明确列出时才会显示在选择器中。请手动更新已保存的选择。ChatGPT 已停止提供 `gpt-5.5`。
 - ChatGPT 套餐资格、模型权限、配额及后端行为由 OpenAI 控制，可能发生变化。
 - Codex 端点不执行普通 Responses 的 `max_output_tokens` 字段。压缩可以工作，但该路由无法在服务端落实配置的摘要上限。
 - 文件系统、shell、skills、MCP、subagents、权限、附件、压缩和 `web_search` 工具本身仍来自当前 dsh profile。

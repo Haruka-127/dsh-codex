@@ -213,6 +213,34 @@ describe('OpenAI Codex standalone search failures', () => {
 })
 
 describe('OpenAI Codex composite plugin', () => {
+  it('defaults to live search for both Codex and other providers, using Sol outside a Codex turn', async () => {
+    const store = await credentialStore()
+    const models: string[] = []
+    vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+      const body = JSON.parse(String(init.body))
+      expect(body.settings.external_web_access).toBe(true)
+      models.push(body.model)
+      return jsonResponse(searchPayload)
+    })
+    const ctx = new Context()
+    context = ctx
+    let route = { provider: 'openai-codex', model: 'gpt-6.3-astra' }
+    ctx.provide('agents', {
+      currentInitiator: () => ({
+        session: { id: 'search', requestHeader: () => ({ config: route }) },
+      }),
+    } as never)
+    await ctx.plugin(LlmRuntime)
+    await ctx.plugin(WebRuntime, { searchProvider: OpenAICodex.OPENAI_CODEX_SEARCH_PROVIDER })
+    await ctx.plugin(OpenAICodex, { credentialFile: store.filename })
+    await ctx.web.search({ query: 'first' })
+    route = { provider: 'openai-codex', model: 'gpt-6-luna' }
+    await ctx.web.search({ query: 'second' })
+    route = { provider: 'another-provider', model: 'unrelated-model' }
+    await ctx.web.search({ query: 'third' })
+    expect(models).toEqual(['gpt-6.3-astra', 'gpt-6-luna', 'gpt-6.2-sol'])
+  })
+
   it('registers search through ctx.web and lets the seam cap structured sources', async () => {
     root = await mkdtemp(join(await realpath(tmpdir()), 'dsh-openai-codex-plugin-'))
     vi.stubEnv('DSH_HOME', root)
@@ -238,7 +266,7 @@ describe('OpenAI Codex composite plugin', () => {
     await ctx.plugin(WebRuntime, { searchProvider: OpenAICodex.OPENAI_CODEX_SEARCH_PROVIDER })
     const fiber = await ctx.plugin(OpenAICodex, {
       searchModel: 'gpt-search-plugin',
-      searchMode: 'live' satisfies OpenAICodexSearchMode,
+      searchMode: 'cached' satisfies OpenAICodexSearchMode,
       searchContextSize: 'high',
       searchMaxOutputTokens: 321,
     })
@@ -250,6 +278,11 @@ describe('OpenAI Codex composite plugin', () => {
     })
     expect(KNOWN_SESSION_EVENT_TYPES.has(OpenAICodex.OPENAI_CODEX_SEARCH_MODEL_REQUEST_EVENT)).toBe(true)
     expect(KNOWN_SESSION_EVENT_TYPES.has('web/search-model-request')).toBe(false)
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
+    expect(JSON.parse(String(init.body))).toMatchObject({
+      model: 'gpt-search-plugin',
+      settings: { external_web_access: false },
+    })
     expect(append).not.toHaveBeenCalled()
     await fiber.dispose()
     expect(KNOWN_SESSION_EVENT_TYPES.has(OpenAICodex.OPENAI_CODEX_SEARCH_MODEL_REQUEST_EVENT)).toBe(true)

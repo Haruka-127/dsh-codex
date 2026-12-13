@@ -14,7 +14,7 @@ import type {
   LlmCallConfig,
   LlmResolvedModelInfo,
 } from "@deepseek-ai/dsh-llm";
-import { OPENAI_CODEX_LUNA_RESERVE_MODEL } from "./adapter.ts";
+import { OPENAI_CODEX_LUNA_RESERVE_MODEL } from "./model-catalog.ts";
 import type { OpenAICodexService } from "./service.ts";
 import { OPENAI_CODEX_PROVIDER } from "./store.ts";
 import type { OpenAICodexUsage } from "./usage.ts";

@@ -53,10 +53,10 @@ afterEach(() => {
 
 describe('OpenAI Codex Fast Mode Composer toggle', () => {
   it('keeps the bilingual hover copy concise and state-specific', () => {
-    expect(en.fastModeDisabledTitle).toBe('Current: Standard speed. Click to enable 1.5× speed.')
-    expect(en.fastModeEnabledTitle).toBe('Current: 1.5× speed, with faster quota consumption. Click to switch to Standard speed.')
-    expect(zh.fastModeDisabledTitle).toBe('当前：标准速度。点击开启 1.5 倍速度')
-    expect(zh.fastModeEnabledTitle).toBe('当前：1.5 倍速度，额度消耗更快。点击切换到标准速度')
+    expect(en.fastModeDisabledTitle).toBe('Standard speed. Click to enable Fast Mode.')
+    expect(en.fastModeEnabledTitle).toBe('Fast Mode uses more quota. Click to switch to standard speed.')
+    expect(zh.fastModeDisabledTitle).toBe('当前为标准速度。点击开启快速模式')
+    expect(zh.fastModeEnabledTitle).toBe('快速模式消耗更多额度。点击切换到标准速度')
   })
 
   it('loads the current session state, toggles only that session, and exposes aria/title semantics', async () => {
@@ -76,22 +76,22 @@ describe('OpenAI Codex Fast Mode Composer toggle', () => {
     const bolt = button.querySelector('[data-openai-codex-fast-mode-bolt]')
     expect(button.getAttribute('aria-pressed')).toBe('false')
     expect(button.hasAttribute('title')).toBe(false)
-    expect(button.getAttribute('aria-label')).toBe('Current: Standard speed. Click to enable 1.5× speed.')
+    expect(button.getAttribute('aria-label')).toBe('Standard speed. Click to enable Fast Mode.')
     expect(button.getAttribute('style')).toContain('var(--dsw-alias-label-secondary)')
     expect(bolt?.getAttribute('data-openai-codex-fast-mode-bolt')).toBe('outline')
     expect(bolt?.getAttribute('fill')).toBe('none')
     fireEvent.mouseEnter(button)
-    expect(screen.getByRole('tooltip').textContent).toBe('Current: Standard speed. Click to enable 1.5× speed.')
+    expect(screen.getByRole('tooltip').textContent).toBe('Standard speed. Click to enable Fast Mode.')
     fireEvent.mouseLeave(button)
     expect(screen.queryByRole('tooltip')).toBeNull()
     fireEvent.click(button)
     await waitFor(() => { expect(button.getAttribute('aria-pressed')).toBe('true') })
-    expect(button.getAttribute('aria-label')).toBe('Current: 1.5× speed, with faster quota consumption. Click to switch to Standard speed.')
+    expect(button.getAttribute('aria-label')).toBe('Fast Mode uses more quota. Click to switch to standard speed.')
     expect(button.getAttribute('style')).toContain('rgb(249, 115, 22)')
     expect(bolt?.getAttribute('data-openai-codex-fast-mode-bolt')).toBe('filled')
     expect(bolt?.getAttribute('fill')).toBe('currentColor')
     fireEvent.focus(button)
-    expect(screen.getByRole('tooltip').textContent).toBe('Current: 1.5× speed, with faster quota consumption. Click to switch to Standard speed.')
+    expect(screen.getByRole('tooltip').textContent).toBe('Fast Mode uses more quota. Click to switch to standard speed.')
     fireEvent.blur(button)
     expect(screen.queryByRole('tooltip')).toBeNull()
     expect(fetchMock).toHaveBeenCalledTimes(2)
@@ -106,6 +106,23 @@ describe('OpenAI Codex Fast Mode Composer toggle', () => {
     render(<OpenAICodexFastModeToggle directory={directoryStore(state)} sessionId="session-a" t={t} />)
     expect(screen.queryByRole('button')).toBeNull()
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('rechecks Fast Mode support when a conversation switches models', async () => {
+    const fetchMock = vi.fn(async (url: string) => json({
+      enabled: false, supported: !url.includes('model=gpt-reserve'),
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+    const toggle = (model: string) => (
+      <OpenAICodexFastModeToggle directory={directoryStore(directoryState(model))} sessionId="s" t={t} />
+    )
+    const view = render(toggle('gpt-6.3-astra'))
+    await waitFor(() => expect((screen.getByRole('button') as HTMLButtonElement).disabled).toBe(false))
+    view.rerender(toggle('gpt-reserve'))
+    await waitFor(() => expect(screen.queryByRole('button')).toBeNull())
+    view.rerender(toggle('gpt-6.2-sol'))
+    await screen.findByRole('button')
+    expect(fetchMock).toHaveBeenCalledTimes(3)
   })
 
   it('fails closed after an invalid response and aborts in-flight GET on unmount', async () => {

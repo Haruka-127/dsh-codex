@@ -4,14 +4,9 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Context, CordisError } from '@deepseek-ai/cordis'
 import { AttachmentId } from '@deepseek-ai/dsh-attachment'
-import LocalAttachmentStore from '@deepseek-ai/dsh-attachment-local'
-import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
-import LlmRuntime, { ToolCallId } from '@deepseek-ai/dsh-llm'
-import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import SessionProjectionRuntime from '@deepseek-ai/dsh-session-projection'
-import ToolRuntime, { defineTool, projectToolSchema, ToolRegistryUnavailableError } from '@deepseek-ai/dsh-tools'
-import * as NativeToolRoot from '@deepseek-ai/dsh-tool-registry-native'
-import WebRuntime from '@deepseek-ai/dsh-web'
+import { ToolCallId } from '@deepseek-ai/dsh-llm'
+import { defineTool, projectToolSchema, ToolRegistryUnavailableError } from '@deepseek-ai/dsh-tools'
+import { installImageTools } from './image-tool-context.ts'
 import * as OpenAICodex from '../src/index.ts'
 import { enhancedReadImageTool, installReadImageEnhancement } from '../src/read-image-enhancement.ts'
 import { ImageToolPolicy } from '../src/tool-policy.ts'
@@ -96,15 +91,7 @@ function baseReadImage(context: Context) {
 async function setup(publicHttpRuntime?: PublicHttpRuntime): Promise<Context> {
   const context = new Context()
   ctx = context
-  await context.plugin(SessionProjectionRuntime)
-  await context.plugin(SystemPrompt)
-  await context.plugin(ToolRuntime)
-  await context.plugin(NativeToolRoot)
-  await context.plugin(LocalFileSystem, { cwd: workspace })
-  await context.plugin(LocalAttachmentStore, { dshHome })
-  await context.plugin(LlmRuntime)
-  await context.plugin(WebRuntime)
-  await context.plugin(OpenAICodex)
+  await installImageTools(context, workspace, dshHome)
   context.tools.register(enhancedReadImageTool(context, baseReadImage(context), publicHttpRuntime))
   return context
 }
