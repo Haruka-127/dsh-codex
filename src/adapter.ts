@@ -415,6 +415,7 @@ export function createOpenAICodexAdapter(
     );
     const profile: ResolvedPiAiProviderProfile & {
       peak: ReadonlyMap<string, readonly never[]>;
+      defaultReasoningEffort: ReadonlyMap<string, never>;
     } = {
       provider: OPENAI_CODEX_PROVIDER,
       displayName: "OpenAI Codex",
@@ -433,6 +434,10 @@ export function createOpenAICodexAdapter(
       requestImageBudgetCount: 20,
       retryPolicy: OPENAI_CODEX_RETRY_POLICY,
       configuredMaxTokens: new Map(),
+      // DSH 0.3.0-rc.5 requires every resolved pi-ai profile to expose this
+      // per-model reasoning-default map. Codex configures no model-level
+      // default here; requests still carry their own reasoning effort.
+      defaultReasoningEffort: new Map<string, never>(),
       modelErrors: new Map(),
       // The shiguredo-dsh Host requires this map. Codex has no peak alternates:
       // every request must keep its exact route and plugin-owned OAuth token.
