@@ -12,6 +12,7 @@ import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { ContentBlock, Message } from '@deepseek-ai/dsh-llm'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition, ToolExecution } from '@deepseek-ai/dsh-tools'
+import type {} from '@deepseek-ai/dsh-working-directory'
 import type { OpenAICodexCredentialStore } from './store.ts'
 import { OPENAI_CODEX_PROVIDER } from './store.ts'
 import { OPENAI_CODEX_BASE_URL } from './search.ts'
@@ -254,13 +255,21 @@ async function conversationImages(ctx: Context, exec: ToolExecution, count: numb
   }))
 }
 
+async function workspaceResolveOptions(ctx: Context, exec: ToolExecution): Promise<{ cwd?: string; signal: AbortSignal }> {
+  const agent = exec.agent
+  const cwd = agent === undefined
+    ? undefined
+    : await ctx.get('workingDirectory')?.ensure(agent, exec.signal) ?? agent.session.header.cwd
+  return { ...cwd === undefined ? {} : { cwd }, signal: exec.signal }
+}
+
 async function workspaceImages(ctx: Context, exec: ToolExecution, paths: readonly string[]): Promise<string[]> {
-  const cwd = exec.agent?.session.header.cwd
+  const resolveOptions = await workspaceResolveOptions(ctx, exec)
   const maxBytes = Math.min(ctx.attachments.imageLimits.maxImageBytes, ctx.attachments.imageLimits.maxMessageImageBytes)
   const images: string[] = []
   for (const path of paths) {
     if (path.trim().length === 0) throw new Error('referenced_image_paths must not contain an empty path')
-    const target = await ctx.fs.resolve(path, { ...cwd === undefined ? {} : { cwd }, signal: exec.signal })
+    const target = await ctx.fs.resolve(path, resolveOptions)
     const info = await ctx.fs.stat(target, exec.signal)
     if (info === undefined) throw new Error(`referenced image does not exist: ${path}`)
     if (info.type !== 'file') throw new Error(`referenced image is not a regular file: ${path}`)
@@ -380,8 +389,7 @@ export function imagegenTool(
       }
       const outputPath = args.output_path ?? defaultOutputPath()
       try {
-        const cwd = exec.agent?.session.header.cwd
-        const target = await ctx.fs.resolve(outputPath, { ...cwd === undefined ? {} : { cwd }, signal: exec.signal })
+        const target = await ctx.fs.resolve(outputPath, await workspaceResolveOptions(ctx, exec))
         const intent = await ctx.waterfall('fs/write-intent', target, exec, () => undefined)
         const outcome = await writeWorkspaceBytes(ctx, exec, target, data, intent)
         ctx.emit('fs/observed', target, { kind: 'present', version: outcome.version }, exec)

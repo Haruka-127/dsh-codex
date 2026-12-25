@@ -20,7 +20,8 @@ import {
   trustedRequestDecision,
 } from '../src/auth-routes.ts'
 import type { OpenAICodexCredentialStore } from '../src/store.ts'
-import type { ImageToolPolicy, ImageToolPreferences } from '../src/tool-policy.ts'
+import { ImageToolPolicy } from '../src/tool-policy.ts'
+import type { ImageToolPreferences } from '../src/tool-policy.ts'
 import { OpenAICodexTrustedOriginsStore } from '../src/trusted-origins.ts'
 import {
   OPENAI_CODEX_REAUTH_REQUIRED_MESSAGE,
@@ -72,7 +73,8 @@ function abortableLogin(interaction: AuthInteraction): Promise<void> {
 
 interface CapturedRoute {
   path: string
-  handler(req: IncomingMessage, res: ServerResponse): Promise<void> | void
+  auth?: string
+  handler(req: IncomingMessage, res: ServerResponse, peer?: { principal: { kind: string } } | null): Promise<void> | void
 }
 
 function captureRoutes(
@@ -87,7 +89,10 @@ function captureRoutes(
   const ctx = {
     webServer: {
       register(route: CapturedRoute) {
-        routes.push(route)
+        routes.push({
+          ...route,
+          handler: (req, res, peer = { principal: { kind: 'owner' } }) => route.handler(req, res, peer),
+        })
         return () => undefined
       },
     },
@@ -147,6 +152,20 @@ afterEach(async () => {
 })
 
 describe('OpenAI Codex Web OAuth boundary', () => {
+  it('requires the admitted Host owner even for trusted loopback requests', async () => {
+    const routes = captureRoutes(emptyTrustedOrigins, new ImageToolPolicy())
+    expect(routes.length).toBeGreaterThan(0)
+    for (const route of routes) {
+      expect(route.auth).toBe('required')
+      for (const peer of [null, { principal: { kind: 'share-viewer' } }]) {
+        const res = response()
+        await route.handler(request({}), res, peer)
+        expect(res.observed).toMatchObject({ status: 403, body: '{"error":"forbidden"}' })
+      }
+    }
+    expect(mocked.status).not.toHaveBeenCalled()
+  })
+
   it('serves and validates the three-state proxy settings', async () => {
     let current = { proxyMode: 'off' as 'off' | 'scoped' | 'global', proxyUrl: '' }
     const proxySettings = {

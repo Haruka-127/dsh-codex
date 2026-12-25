@@ -53,23 +53,23 @@ For `dsh-tui`, install the bundle into the same profile:
 dsh plugin --profile dsh-tui add dsh-codex
 ```
 
-After restarting the TUI, `/model` lists the `openai-codex` catalog. With no explicit route or saved selection, the TUI adopts the bundle's `gpt-5.6-sol` default. Use `/codex status|login|logout|usage|config` for the account and live settings; `/codex set backend-fallback on|off` controls automatic model recovery, while the remaining switches are listed by `/codex set`. `/codex login` shows a browser URL, and `/codex login device` shows a device code for remote terminals. The TUI's `/settings` also exposes Codex's scalar controls through the same dsh settings namespace. Model visibility and the proxy URL remain editable in Web Settings. Both front doors share credentials and live preferences.
+After restarting the TUI, `/model` lists the `openai-codex` catalog. With no explicit route or saved selection, the TUI adopts the bundle's `gpt-6.3-astra` default. Use `/codex status|login|logout|usage|config` for the account and live settings; `/codex set backend-fallback on|off` controls automatic model recovery, while the remaining switches are listed by `/codex set`. `/codex login` shows a browser URL, and `/codex login device` shows a device code for remote terminals. The TUI's `/settings` also exposes Codex's scalar controls through the same dsh settings namespace. Model visibility and the proxy URL remain editable in Web Settings. Both front doors share credentials and live preferences.
 
 Codex, Claude Code, and other automation agents should follow [INSTALL.md](INSTALL.md). It is a complete, idempotent runbook and does not require reading this repository's source or design notes.
 
-The bundle selects `openai-codex` / `gpt-5.6-sol` for new agents and selects the Codex search provider. A model already saved in dsh settings still takes precedence; the model picker can select any other Codex model visible to the signed-in account.
+The bundle selects `openai-codex` / `gpt-6.3-astra` for new agents and selects the Codex search provider. A model already saved in dsh settings still takes precedence; the model picker can select any other Codex model visible to the signed-in account.
 
 Automatic model fallback is off by default. When enabled under **Settings → OpenAI Codex**, the plugin follows only a recovery instruction returned by OpenAI for the current account. Ordinary recovery uses the backend's ordered replacement list; a `luna_reserve` instruction resolves the official hidden `gpt-reserve` route with Luna's context, reasoning, and image capabilities. The decision happens before dsh prepares the retry, so the actual model, context budget, image admission, and Session request header agree. A vision route never falls back to a text-only replacement, keeping attachments, `read_image`, and `imagegen` available. If no compatible fallback exists—or the usage refresh fails—the original quota failure continues through Harness's normal retry path. `imagegen` remains independent and uses the image backend selected in Settings.
 
 ## Model catalog
 
-The plugin reads the Codex CLI/Desktop `models_cache.json` to discover models not yet bundled by pi-ai and update their names, input modalities, reasoning levels, and default `context_window`. It checks the file specified by `DSH_CODEX_MODELS_CACHE`, then `CODEX_HOME/models_cache.json`, then `~/.codex/models_cache.json`. Only valid entries with `visibility: list` are imported; the maximum expandable window does not replace the default capacity.
+The bundled catalog follows [Codex CLI 0.177.4](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/models-manager/models.json). GPT-6.3 Astra is the default for new agents. Its default Codex context window is 272K tokens. GPT-6.2 Sol and GPT-6.1 Terra default to 500K. The plugin offers the text, image, and reasoning options supported by the DSH pi-ai adapter.
 
-Codex CLI/Desktop refreshes this cache. Catalog discovery reads model metadata only and does not launch a Codex subprocess. OAuth login remains separate unless `credentialFile` is explicitly configured (see below). After updating and opening Codex, reopen the plugin's model settings or refresh the model list to discover changes. Missing, corrupt, or partially written caches retain the last usable catalog; a fresh start without a cache uses bundled models, including GPT-6 Astra, Sol, and Luna. Catalog metadata does not guarantee model access for the account signed into dsh.
+The plugin reads model metadata from the Codex CLI/Desktop cache. It uses `DSH_CODEX_MODELS_CACHE` if set, otherwise `CODEX_HOME/models_cache.json` or `~/.codex/models_cache.json`. Valid `visibility: list` entries can add models or update their names, priority, capabilities, and default `context_window`. The picker omits entries marked `hide` or `none`. The maximum expandable window never replaces the default capacity.
 
-Saved model selections are preserved. Enable newly discovered models in the settings below; a temporarily unavailable cache does not delete saved model IDs. Newly discovered models without bundled pricing use a zero cost estimate, which does not mean the model is free.
+Codex refreshes this file. Reopen model settings or refresh the model list to see changes. A missing or malformed cache leaves the last usable catalog in place. A fresh start without a cache uses pi-ai's bundled models. Cache discovery does not start Codex or access its credentials. The account signed into dsh may have different model access.
 
-By default, the model picker advertises the complete `openai-codex` catalog. Open **Settings → OpenAI Codex** and use the model checkboxes to choose which entries remain visible. The selection is live and durable; dsh refreshes the Web and TUI model directories after it changes.
+The picker follows the live catalog until you save a selection in **Settings → OpenAI Codex**. An explicit selection keeps its saved IDs when a model becomes temporarily unavailable. Select newly discovered models there to include them in your subset. Models without bundled pricing show a zero cost estimate, which does not mean they are free.
 
 The same initial subset can be seeded through `models` on the `llm-openai-codex` entry while preserving provider order:
 
@@ -78,7 +78,7 @@ The same initial subset can be seeded through `models` on the `llm-openai-codex`
   config:
     models:
       - gpt-6-luna
-      - gpt-6-sol
+      - gpt-6.2-sol
 ```
 
 The checkboxes and `models` setting control discovery only. A hidden model already stored in an existing session or supplied explicitly remains resolvable, so narrowing the picker does not invalidate older records. Omit `models` to start with the full catalog; an empty list advertises no models.
@@ -113,17 +113,17 @@ Image support uses dsh's durable attachment path:
 
 - paste an image into the Web composer with <kbd>Ctrl</kbd>+<kbd>V</kbd>, or drag and drop it;
 - on Windows, paste a clipboard image with <kbd>Ctrl</kbd>+<kbd>V</kbd> in the adapted dsh-tui, or enter `@relative/image.png`; clipboard images go straight to the attachment store, while path images use the active workspace filesystem;
-- ask the model to call `read_image` with either `file_path` for a workspace image or `url` for an HTTP(S) image;
+- with the native tool registry, ask the model to call `read_image` with either `file_path` for a workspace image or `url` for an HTTP(S) image; the PTC registry keeps its original `read_image` binding unchanged;
 - PNG, JPEG, WebP, and GIF are accepted within the active dsh attachment limits;
 - only a model that explicitly advertises image input may receive an image.
 
-`imagegen` is available to any vision-capable conversation model. The current model writes an ordinary prompt and may select either `referenced_image_paths` or `num_last_images_to_include`; the plugin reads the bytes from `ctx.fs` or the attachment store and sends them to the configured GPT Image backend. The model never emits base64. Every result is shown inline, saved as a durable attachment, and written to the active workspace. `output_path` chooses the destination; omitting it creates a unique `generated-<timestamp>-<id>.png` file. Local saving is included in this plugin, while `dsh-remote-ssh` supplies the remote AHP write path when that plugin owns the workspace.
+`imagegen` is available to any vision-capable conversation model. The current model writes an ordinary prompt and may select either `referenced_image_paths` or `num_last_images_to_include`; the plugin reads the bytes from `ctx.fs` or the attachment store and sends them to the configured GPT Image backend. The model never emits base64. Every result is shown inline, saved as a durable attachment, and written to the active workspace. `output_path` chooses the destination; omitting it creates a unique `generated-<timestamp>-<id>.png` file. Workspace saves use the active DSH filesystem's binary-write support and sandbox policy.
 
 The Settings page selects `gpt-image-2` (the current Codex default), `gpt-image-2.5`, `gpt-image-2.5-sunburst`, or `gpt-image-2.5-flare`, and has separate **Enhance read_image** and **Image generation for other models** toggles. Both toggles default on. Turning off the first removes the plugin's agent-scoped override and restores Harness's original local-only `read_image` schema. Turning off the second keeps `imagegen` available to Codex vision models and rejects calls from other model providers at execution time.
 
 `read_image` stores validated bytes as a dsh attachment before returning the actual image block. Local paths are delegated unchanged to Harness, including its configured filesystem and sandbox behavior. The URL extension bounds redirects and bytes, rejects credentials embedded in URLs, rejects local/private/special network targets, and pins each validated public address across the corresponding HTTP hop.
 
-For an eligible Codex GPT conversation, the Web composer also exposes a session-local Fast Mode switch. Enabling it adds the provider's priority service tier only to that conversation; it does not change saved model settings. A neighboring quota bar shows the applicable weekly limit and provider-declared reset time. The Settings page also has a **Force 1.5× speed by default** switch (off by default) that applies Fast Mode to every conversation without the per-conversation toggle; quota is consumed faster while it is on.
+The Web composer shows a Fast Mode switch beside the weekly quota and reset time. The switch requests the priority tier for the current conversation. **Force Fast Mode by default** in Settings applies it to all eligible conversations and is off by default. Fast Mode uses more quota. The plugin skips the priority tier for Luna Reserve and for models whose Codex service tier list excludes it.
 
 ## Search
 
@@ -140,8 +140,8 @@ Configure the `llm-openai-codex` row in a profile patch:
 
 | Field | Default | Values |
 |---|---:|---|
-| `searchModel` | `gpt-5.6-sol` | a Codex model id |
-| `searchMode` | `cached` | `cached`, `indexed`, `live` |
+| `searchModel` | Active Codex model, otherwise `gpt-6.2-sol` | Set a Codex model ID to override this choice. |
+| `searchMode` | `live` | `cached`, `indexed`, `live` |
 | `searchContextSize` | `medium` | `low`, `medium`, `high` |
 | `searchMaxOutputTokens` | `10000` | positive integer |
 
@@ -177,8 +177,9 @@ Explicit shared files use in-process serialization, with no `.lock` or refresh-i
 
 ## Compatibility notes
 
-- Current source targets the DSH `0.2.1-rc.2` plugin surfaces (npm's `next` channel) and uses its official volatile settings and `dsh-http-proxy` implementations. It uses `@earendil-works/pi-ai` `1.1.0` and still migrates earlier pi-ai replay envelopes while reading history so existing reasoning/tool metadata remains usable after upgrades. The retired `dsh-invariants` service is no longer required; the legacy `dsh-codex/invariant` entry point remains a no-op for existing compositions.
-- The plugin runs on released dsh plugin surfaces and does not require a modified Harness checkout. It can generate attachments and save local output when installed alone.
+- Current source targets DSH `0.4.0-alpha.1` and uses its official volatile settings and `dsh-http-proxy` implementations. It uses `@earendil-works/pi-ai` `1.11.0` and still migrates earlier pi-ai replay envelopes while reading history so existing reasoning/tool metadata remains usable after upgrades. The retired `dsh-invariants` service is no longer required; the legacy `dsh-codex/invariant` entry point remains a no-op for existing compositions.
+- Use Node.js `^24.22.3 || >=26.13.1`. The browser client requires the React 19 runtime provided by DSH.
+- [OpenAI's Codex retirement guide](https://learn.chatgpt.com/docs/models) recommends `gpt-6.2-sol` for `gpt-5.6-sol` and `gpt-6.1-terra` for `gpt-5.6-terra`. Both old IDs remain resolvable for saved sessions and appear in the picker only when listed in the Codex cache. Update saved selections manually. ChatGPT access to `gpt-5.5` has ended.
 - ChatGPT plan eligibility, model access, quotas, and backend behavior are controlled by OpenAI and may change.
 - The Codex endpoint does not enforce the ordinary Responses `max_output_tokens` field. Compaction works, but its configured summary cap cannot be imposed server-side on this route.
 - Filesystem, shell, skills, MCP, subagents, permissions, attachments, compaction, and the `web_search` tool itself still come from the active dsh profile.

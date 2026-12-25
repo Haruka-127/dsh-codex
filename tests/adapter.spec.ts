@@ -7,18 +7,19 @@ import type { OpenAICodexCredentialStore } from "../src/store.ts";
 import { OPENAI_CODEX_PROVIDER } from "../src/store.ts";
 import {
   createOpenAICodexAdapter,
-  createOpenAICodexModelProvider,
-  openAICodexModelCatalog,
   OPENAI_CODEX_HIGH_DETAIL_MAX_PATCHES,
   OPENAI_CODEX_HIGH_DETAIL_MAX_DIMENSION,
   OPENAI_CODEX_IMAGE_PATCH_SIZE,
-  OPENAI_CODEX_LUNA_RESERVE_MODEL,
   OPENAI_CODEX_PROMPT_IMAGE_INPUT_GUARD_BYTES,
   OPENAI_CODEX_REQUEST_IMAGE_PIXEL_BUDGET,
   OPENAI_CODEX_RETRY_POLICY,
   openAICodexRequestImagePixelBudget,
-  withCurrentOpenAICodexModels,
 } from "../src/adapter.ts";
+import {
+  createOpenAICodexModelProvider,
+  openAICodexModelCatalog,
+  OPENAI_CODEX_LUNA_RESERVE_MODEL,
+} from "../src/model-catalog.ts";
 import { Config } from "../src/index.ts";
 
 describe("OpenAI Codex adapter policy", () => {
@@ -53,7 +54,10 @@ describe("OpenAI Codex adapter policy", () => {
     expect(profile).toMatchObject({
       maxRequestImageBytes: OPENAI_CODEX_PROMPT_IMAGE_INPUT_GUARD_BYTES,
       requestImagePixelBudget: OPENAI_CODEX_REQUEST_IMAGE_PIXEL_BUDGET,
-      requestImageMaxBytes: OPENAI_CODEX_PROMPT_IMAGE_INPUT_GUARD_BYTES,
+      maxImageBytes: OPENAI_CODEX_PROMPT_IMAGE_INPUT_GUARD_BYTES,
+      maxRequestImages: 50,
+      imageOffloadCountQuantum: 10,
+      requestImageBudgetCount: 20,
     });
     expect(OPENAI_CODEX_REQUEST_IMAGE_PIXEL_BUDGET).toBe(
       OPENAI_CODEX_HIGH_DETAIL_MAX_PATCHES * OPENAI_CODEX_IMAGE_PATCH_SIZE ** 2
@@ -125,7 +129,8 @@ describe("OpenAI Codex adapter policy", () => {
     await resolved?.readImageRequest(ref, {
       width: 6400,
       height: 400,
-      maxBytes: OPENAI_CODEX_PROMPT_IMAGE_INPUT_GUARD_BYTES,
+      maxImageBytes: OPENAI_CODEX_PROMPT_IMAGE_INPUT_GUARD_BYTES,
+      imageTargetBytes: OPENAI_CODEX_PROMPT_IMAGE_INPUT_GUARD_BYTES,
     });
 
     expect(readImageRequest).toHaveBeenCalledWith(
@@ -133,7 +138,8 @@ describe("OpenAI Codex adapter policy", () => {
       {
         width: 2048,
         height: 128,
-        maxBytes: OPENAI_CODEX_PROMPT_IMAGE_INPUT_GUARD_BYTES,
+        maxImageBytes: OPENAI_CODEX_PROMPT_IMAGE_INPUT_GUARD_BYTES,
+        imageTargetBytes: OPENAI_CODEX_PROMPT_IMAGE_INPUT_GUARD_BYTES,
       },
       undefined
     );
@@ -170,20 +176,20 @@ describe("OpenAI Codex adapter policy", () => {
       () => undefined,
       () => ({ useWebSocketContextReuse: false, useNativeCompaction: false }),
       undefined,
-      () => ["gpt-5.6-terra", "gpt-5.6-luna", "gpt-5.6-terra"]
+      () => ["gpt-6.1-terra", "gpt-6-luna", "gpt-6.1-terra"]
     );
 
     const models = await adapter.listModels(OPENAI_CODEX_PROVIDER);
     expect(models.map((model) => model.id)).toEqual([
-      "gpt-5.6-terra",
-      "gpt-5.6-luna",
+      "gpt-6.1-terra",
+      "gpt-6-luna",
     ]);
 
     await expect(
-      adapter.resolveModel(OPENAI_CODEX_PROVIDER, "gpt-5.5")
+      adapter.resolveModel(OPENAI_CODEX_PROVIDER, "gpt-5.6-sol")
     ).resolves.toMatchObject({
       provider: OPENAI_CODEX_PROVIDER,
-      id: "gpt-5.5",
+      id: "gpt-5.6-sol",
     });
   });
 
@@ -200,7 +206,7 @@ describe("OpenAI Codex adapter policy", () => {
       )
     ).toBe(false);
     const [luna, reserve] = await Promise.all([
-      adapter.resolveModel(OPENAI_CODEX_PROVIDER, "gpt-5.6-luna"),
+      adapter.resolveModel(OPENAI_CODEX_PROVIDER, "gpt-6-luna"),
       adapter.resolveModel(
         OPENAI_CODEX_PROVIDER,
         OPENAI_CODEX_LUNA_RESERVE_MODEL
@@ -285,96 +291,49 @@ describe("OpenAI Codex adapter policy", () => {
     });
   });
 
-  it("projects provider context capacities into the settings catalog", () => {
-    const catalog = openAICodexModelCatalog();
-    expect(catalog.map((model) => model.id)).toEqual([
-      "gpt-6-astra",
-      "gpt-6-sol",
-      "gpt-6-luna",
-      "gpt-5.6-sol",
-      "gpt-5.6-terra",
-      "gpt-5.6-luna",
-      "gpt-5.5",
-      "gpt-6.1-sol",
-    ]);
-    expect(catalog.find((model) => model.id === "gpt-6-astra")).toMatchObject({
-      name: "GPT-6 Astra",
-      contextWindow: 272_000,
-    });
-    expect(catalog.find((model) => model.id === "gpt-6-sol")).toMatchObject({
-      name: "GPT-6 Sol",
-      contextWindow: 272_000,
-    });
-    expect(catalog.find((model) => model.id === "gpt-6-luna")).toMatchObject({
-      name: "GPT-6 Luna",
-      contextWindow: 272_000,
-    });
-    const models = createOpenAICodexModelProvider().getModels();
-    expect(models.find((model) => model.id === "gpt-6-sol")).toMatchObject({
-      maxTokens: 128_000,
-      cost: { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5 },
-      thinkingLevelMap: { off: "none", low: "low", max: "max" },
-    });
-    expect(models.find((model) => model.id === "gpt-6-luna")).toMatchObject({
-      maxTokens: 128_000,
-      cost: { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 },
-      thinkingLevelMap: { off: "none", low: "low", max: "max" },
-    });
-  });
-
-  it("uses the current generation as a fallback when legacy templates disappear", () => {
-    const current = createOpenAICodexModelProvider();
-    const astra = current.getModels().find((model) => model.id === "gpt-6-astra");
-    expect(astra).toBeDefined();
-    const legacy = astra === undefined ? [] : [astra];
-    const provider = withCurrentOpenAICodexModels({
-      ...current,
-      getModels: () => legacy,
-    });
-    const supplemented = provider.getModels();
-
-    expect(supplemented.map((model) => model.id)).toEqual([
-      "gpt-6-astra",
-      "gpt-6-sol",
-      "gpt-6-luna",
-    ]);
-    expect(provider.getModels()).toBe(supplemented);
-    expect(withCurrentOpenAICodexModels({ ...current, getModels: () => [] }).getModels())
-      .toEqual([]);
-  });
-
-  it("keeps authoritative catalog entries when pi-ai gains the current models", () => {
-    const current = createOpenAICodexModelProvider();
-    const models = current.getModels().map((model) =>
-      model.id === "gpt-6-sol" ? { ...model, name: "Upstream GPT-6 Sol" } : model
-    );
-    const supplemented = withCurrentOpenAICodexModels({
-      ...current,
-      getModels: () => models,
-    }).getModels();
-
-    expect(supplemented.filter((model) => model.id === "gpt-6-sol")).toHaveLength(1);
-    expect(supplemented.find((model) => model.id === "gpt-6-sol")?.name)
-      .toBe("Upstream GPT-6 Sol");
-  });
-
-  it("advertises the full provider catalog when no model list is configured", async () => {
+  it("offers current Codex models and keeps retired picker entries directly resolvable", async () => {
     const adapter = createOpenAICodexAdapter(
       { read: async () => undefined } as unknown as OpenAICodexCredentialStore,
       () => undefined,
       () => ({ useWebSocketContextReuse: false, useNativeCompaction: false })
     );
+    const catalog = openAICodexModelCatalog();
+    expect(catalog.map(model => model.id)).toEqual([
+      "gpt-6.3-astra",
+      "gpt-6.2-sol",
+      "gpt-6.2-astra",
+      "gpt-6.1-terra",
+      "gpt-6.1-sol",
+      "gpt-6-astra",
+      "gpt-6-sol",
+      "gpt-6-luna",
+      "gpt-5.6-luna",
+    ]);
+    expect(catalog[0]).toMatchObject({ name: "GPT-6.3 Astra", contextWindow: 272_000 });
+    expect(catalog[1]).toMatchObject({ name: "GPT-6.2 Sol", contextWindow: 500_000 });
+    expect((await adapter.listModels(OPENAI_CODEX_PROVIDER)).map(model => model.id))
+      .toEqual(catalog.map(model => model.id));
+    for (const id of ["gpt-5.6-sol", "gpt-5.6-terra"]) {
+      await expect(adapter.resolveModel(OPENAI_CODEX_PROVIDER, id)).resolves.toMatchObject({ id });
+    }
+  });
 
-    const models = await adapter.listModels(OPENAI_CODEX_PROVIDER);
-    expect(models.map((model) => model.id)).toEqual(
-      expect.arrayContaining([
-        "gpt-6-astra",
-        "gpt-6-luna",
-        "gpt-6-sol",
-        "gpt-5.6-luna",
-        "gpt-5.6-sol",
-        "gpt-5.6-terra",
-      ])
-    );
+  it("keeps pi-ai pricing and transcript capabilities in stable snapshots", () => {
+    const provider = createOpenAICodexModelProvider();
+    const models = provider.getModels();
+    expect(provider.getModels()).toBe(models);
+    expect(provider.getAllModels?.()).toBe(models);
+    expect(models.filter(model => model.id === "gpt-6.3-astra")).toEqual([
+      expect.objectContaining({
+        maxTokens: 128_000,
+        cost: expect.objectContaining({ input: 8, output: 40, cacheRead: 0.4 }),
+        thinkingLevelMap: expect.objectContaining({ off: null, low: "low", max: "max" }),
+        compat: expect.objectContaining({ supportsMidConvoEffort: true }),
+      }),
+    ]);
+    expect(models.find(model => model.id === "gpt-6-luna")).toMatchObject({
+      cost: { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 },
+      thinkingLevelMap: { off: "none", low: "low", max: "max" },
+    });
   });
 });

@@ -9,7 +9,6 @@ import type {
   Provider,
   SimpleStreamOptions,
 } from "@earendil-works/pi-ai";
-import { openaiCodexProvider } from "./oauth-provider.ts";
 import { resolveRetryPolicy } from "@deepseek-ai/dsh-llm";
 import type {
   GenerateOptions,
@@ -26,206 +25,14 @@ import type {
 import type { OpenAICodexCredentialStore } from "./store.ts";
 import { OPENAI_CODEX_PROVIDER } from "./store.ts";
 import { OpenAICodexResponseRuntime } from "./responses.ts";
-import type {
-  ModelCatalogEntry,
-  ResponseApiPreferences,
-} from "./tool-policy.ts";
+import type { ResponseApiPreferences } from "./tool-policy.ts";
 import type { FastModeRegistry } from "./fast-mode.ts";
 import {
-  isSupportedOpenAICodexModel,
-  OpenAICodexModelCatalog,
+  createOpenAICodexModelProvider,
+  openAICodexModelCatalog,
+  OPENAI_CODEX_LUNA_RESERVE_MODEL,
+  supportsOpenAICodexFastMode,
 } from "./model-catalog.ts";
-
-const GPT_6_ASTRA = "gpt-6-astra";
-const GPT_6_SOL = "gpt-6-sol";
-const GPT_6_LUNA = "gpt-6-luna";
-const GPT_5_6_LUNA = "gpt-5.6-luna";
-/** Backend-authorized Luna Reserve route; deliberately hidden from discovery. */
-export const OPENAI_CODEX_LUNA_RESERVE_MODEL = "gpt-reserve";
-
-const OPENAI_CODEX_MODEL_ORDER = new Map<string, number>(
-  [
-    GPT_6_ASTRA,
-    GPT_6_SOL,
-    GPT_6_LUNA,
-    "gpt-5.6-sol",
-    "gpt-5.6-terra",
-    GPT_5_6_LUNA,
-    "gpt-5.5",
-  ].map((id, index) => [id, index])
-);
-
-const CURRENT_CODEX_MODELS = [
-  {
-    id: GPT_6_SOL,
-    name: "GPT-6 Sol",
-    template: "gpt-5.6-sol",
-    cost: {
-      input: 2,
-      output: 10,
-      cacheRead: 0.2,
-      cacheWrite: 2.5,
-      tiers: [
-        {
-          inputTokensAbove: 272_000,
-          input: 4,
-          output: 15,
-          cacheRead: 0.4,
-          cacheWrite: 5,
-        },
-      ],
-    },
-  },
-  {
-    id: GPT_6_LUNA,
-    name: "GPT-6 Luna",
-    template: GPT_5_6_LUNA,
-    cost: {
-      input: 0.1,
-      output: 0.5,
-      cacheRead: 0.01,
-      cacheWrite: 0.125,
-      tiers: [
-        {
-          inputTokensAbove: 272_000,
-          input: 0.2,
-          output: 0.75,
-          cacheRead: 0.02,
-          cacheWrite: 0.25,
-        },
-      ],
-    },
-  },
-];
-
-/** Add current Codex releases missing from the compatible pi-ai catalog. */
-export function withCurrentOpenAICodexModels(provider: Provider): Provider {
-  const getModels = provider.getModels;
-  let sourceModels: ReturnType<Provider["getModels"]> | undefined;
-  let currentModels: ReturnType<Provider["getModels"]> | undefined;
-  return {
-    ...provider,
-    getModels() {
-      const models = getModels.call(provider);
-      if (models === sourceModels && currentModels !== undefined)
-        return currentModels;
-      const known = new Set(models.map((model) => model.id));
-      const additions = CURRENT_CODEX_MODELS.flatMap((entry) => {
-        if (known.has(entry.id)) return [];
-        const template = models.find((model) => model.id === entry.template) ??
-          models.find((model) => model.id === GPT_6_ASTRA);
-        if (template === undefined) return [];
-        return [{
-          ...template,
-          id: entry.id,
-          name: entry.name,
-          cost: entry.cost,
-          contextWindow: 272_000,
-          maxTokens: 128_000,
-          thinkingLevelMap: {
-            off: "none",
-            minimal: "low",
-            low: "low",
-            medium: "medium",
-            high: "high",
-            xhigh: "xhigh",
-            max: "max",
-          },
-        }];
-      });
-      const next = additions.length === 0 ? models : [...models, ...additions];
-      sourceModels = models;
-      currentModels = next;
-      return next;
-    },
-  };
-}
-
-/** Present the current pi-ai Codex catalog in product order. */
-function withOpenAICodexModelOrder(provider: Provider): Provider {
-  const getModels = provider.getModels;
-  return {
-    ...provider,
-    getModels() {
-      return [...getModels.call(provider)]
-        .map((model, index) => ({ model, index }))
-        .sort((left, right) => {
-          const leftOrder =
-            OPENAI_CODEX_MODEL_ORDER.get(left.model.id) ?? Number.MAX_SAFE_INTEGER;
-          const rightOrder =
-            OPENAI_CODEX_MODEL_ORDER.get(right.model.id) ?? Number.MAX_SAFE_INTEGER;
-          return leftOrder - rightOrder || left.index - right.index;
-        })
-        .map(({ model }) => model);
-    },
-  };
-}
-
-/**
- * Make the official hidden Reserve route exactly resolvable without advertising
- * it for manual selection. Codex borrows Luna's model capabilities for Reserve.
- */
-function withOpenAICodexLunaReserve(provider: Provider): Provider {
-  const getModels = provider.getModels;
-  let sourceModels: ReturnType<Provider["getModels"]> | undefined;
-  let reserveModels: ReturnType<Provider["getModels"]> | undefined;
-  return {
-    ...provider,
-    getModels() {
-      const models = getModels.call(provider);
-      if (models === sourceModels && reserveModels !== undefined)
-        return reserveModels;
-      if (models.some((model) => model.id === OPENAI_CODEX_LUNA_RESERVE_MODEL))
-        return models;
-      const luna = models.find((model) => model.id === GPT_5_6_LUNA);
-      const next = luna === undefined
-        ? models
-        : [
-            ...models,
-            {
-              ...luna,
-              id: OPENAI_CODEX_LUNA_RESERVE_MODEL,
-              name: "Luna Reserve",
-            },
-          ];
-      sourceModels = models;
-      reserveModels = next;
-      return next;
-    },
-  };
-}
-
-/** Keep bundled models as a fallback and discover new releases from Codex metadata. */
-export function createOpenAICodexModelProvider(requestFetch?: typeof globalThis.fetch): Provider {
-  const upstream = openaiCodexProvider(requestFetch);
-  const provider = withOpenAICodexModelOrder(
-    withCurrentOpenAICodexModels({
-      ...upstream,
-      getModels: () => upstream.getModels().filter((model) =>
-        isSupportedOpenAICodexModel(model.id)
-      ),
-    })
-  );
-  const catalog = new OpenAICodexModelCatalog(provider.getModels());
-  return withOpenAICodexLunaReserve({
-    ...provider,
-    getModels: () => catalog.getModels(),
-  });
-}
-
-/** Return a detached copy of the current Codex model catalog for settings. */
-export function openAICodexModelCatalog(
-  provider: Provider = createOpenAICodexModelProvider()
-): readonly ModelCatalogEntry[] {
-  return provider
-    .getModels()
-    .filter((model) => model.id !== OPENAI_CODEX_LUNA_RESERVE_MODEL)
-    .map((model) => ({
-      id: model.id,
-      name: model.name,
-      contextWindow: model.contextWindow,
-    }));
-}
 
 /** Provider idle ceiling used by the composite route. */
 export const OPENAI_CODEX_STREAM_IDLE_TIMEOUT_MS = 300_000;
@@ -421,16 +228,6 @@ export const OPENAI_CODEX_RETRY_POLICY = resolveRetryPolicy(
   "dsh-openai-codex retryPolicy"
 );
 
-/**
- * Give the generic dsh adapter a request-scoped bearer-token entry without
- * changing the provider's user-facing OAuth flow. The resolver accepts only
- * the explicit override supplied by this plugin; it never discovers an API
- * key from the environment or persistent api-key credentials.
- */
-function isPayloadRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 /** Add the request-scoped Fast Mode hint without changing other payload fields. */
 export function withOpenAICodexFastMode(
   provider: Provider,
@@ -444,7 +241,7 @@ export function withOpenAICodexFastMode(
       const enabled =
         provider.id === OPENAI_CODEX_PROVIDER &&
         model.provider === OPENAI_CODEX_PROVIDER &&
-        model.id !== OPENAI_CODEX_LUNA_RESERVE_MODEL &&
+        supportsOpenAICodexFastMode(model) &&
         (fastModeDefault?.() === true ||
           fastMode?.isEnabled(options?.sessionId) === true);
       if (!enabled) return streamSimple.call(provider, model, context, options);
@@ -454,8 +251,9 @@ export function withOpenAICodexFastMode(
         async onPayload(payload, payloadModel) {
           const replaced = await previousOnPayload?.(payload, payloadModel);
           const nextPayload = replaced === undefined ? payload : replaced;
-          return isPayloadRecord(nextPayload)
-            ? { ...nextPayload, service_tier: "priority" }
+          const body = record(nextPayload);
+          return body !== undefined
+            ? { ...body, service_tier: "priority" }
             : nextPayload;
         },
       });
@@ -463,27 +261,19 @@ export function withOpenAICodexFastMode(
   };
 }
 
-/** Override provider model capacities without changing request payload fields. */
-function withOpenAICodexContextWindow(
+/** Freeze the exact catalog and capacity used by a prepared DSH call. */
+function snapshotProvider(
   provider: Provider,
+  catalog: ReturnType<Provider["getModels"]>,
   contextWindow: number | null | undefined
 ): Provider {
-  if (contextWindow === null || contextWindow === undefined) return provider;
-  const getModels = provider.getModels;
-  return {
-    ...provider,
-    getModels() {
-      return getModels
-        .call(provider)
-        .map((model) =>
-          model.id === OPENAI_CODEX_LUNA_RESERVE_MODEL
-            ? model
-            : { ...model, contextWindow }
-        );
-    },
-  };
+  const models = contextWindow == null ? catalog : catalog.map(model =>
+    model.id === OPENAI_CODEX_LUNA_RESERVE_MODEL ? model : { ...model, contextWindow }
+  );
+  return { ...provider, getModels: () => models, getAllModels: () => models };
 }
 
+/** Supply only the request-scoped OAuth override to the generic DSH adapter. */
 function requestProvider(
   provider: Provider,
   fastMode?: FastModeRegistry,
@@ -528,7 +318,7 @@ class OpenAICodexAdapter extends PiAiAdapter {
   constructor(
     options: ConstructorParameters<typeof PiAiAdapter>[0],
     private readonly responses: OpenAICodexResponseRuntime,
-    private readonly visibleModelIds?: () => readonly string[]
+    private readonly visibleModelIds: () => readonly string[]
   ) {
     super(options);
   }
@@ -537,9 +327,7 @@ class OpenAICodexAdapter extends PiAiAdapter {
     const models = (await super.listModels(provider)).filter(
       (model) => model.id !== OPENAI_CODEX_LUNA_RESERVE_MODEL
     );
-    const visibleModelIds = this.visibleModelIds?.();
-    if (visibleModelIds === undefined) return models;
-    const visible = new Set(visibleModelIds);
+    const visible = new Set(this.visibleModelIds());
     return models.filter((model) => visible.has(model.id));
   }
 
@@ -620,8 +408,9 @@ export function createOpenAICodexAdapter(
       nextContextWindow === resolvedContextWindow
     )
       return resolvedProfiles;
-    const configuredProvider = withOpenAICodexContextWindow(
-      { ...provider, getModels: () => nextModelCatalog },
+    const configuredProvider = snapshotProvider(
+      provider,
+      nextModelCatalog,
       nextContextWindow
     );
     const profile: ResolvedPiAiProviderProfile = {
@@ -636,7 +425,10 @@ export function createOpenAICodexAdapter(
       // input guard. Reusing the 1GiB sanity ceiling keeps pathological history
       // bounded without evicting normal image turns at an arbitrary 20MiB.
       maxRequestImageBytes: OPENAI_CODEX_PROMPT_IMAGE_INPUT_GUARD_BYTES,
-      requestImageMaxBytes: OPENAI_CODEX_PROMPT_IMAGE_INPUT_GUARD_BYTES,
+      maxImageBytes: OPENAI_CODEX_PROMPT_IMAGE_INPUT_GUARD_BYTES,
+      maxRequestImages: 50,
+      imageOffloadCountQuantum: 10,
+      requestImageBudgetCount: 20,
       retryPolicy: OPENAI_CODEX_RETRY_POLICY,
       configuredMaxTokens: new Map(),
       modelErrors: new Map(),
@@ -669,6 +461,6 @@ export function createOpenAICodexAdapter(
       },
     },
     responses,
-    visibleModelIds
+    visibleModelIds ?? (() => openAICodexModelCatalog(modelProvider).map(model => model.id))
   );
 }

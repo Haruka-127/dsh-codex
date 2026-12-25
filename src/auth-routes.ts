@@ -4,7 +4,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { dirname, join } from "node:path";
 import type { AuthEvent, AuthPrompt } from "@earendil-works/pi-ai";
 import type { Context } from "@deepseek-ai/cordis";
-import type {} from "@deepseek-ai/dsh-host-webserver";
+import type { WebRoute } from "@deepseek-ai/dsh-host-webserver";
 import {
   loginOpenAICodex,
   logoutOpenAICodex,
@@ -28,6 +28,7 @@ import {
   OpenAICodexTrustedOriginsStore,
   normalizeTrustedOrigin,
 } from "./trusted-origins.ts";
+import { OPENAI_CODEX_LUNA_RESERVE_MODEL } from "./model-catalog.ts";
 import { FastModeRegistry, isFastModeSessionId } from "./fast-mode.ts";
 import { OPENAI_CODEX_FAST_MODE_PATH } from "./fast-mode-paths.ts";
 import type {
@@ -607,14 +608,14 @@ async function readFastModeBody(req: IncomingMessage): Promise<unknown> {
   }
 }
 
-function fastModeSessionIdFromQuery(req: IncomingMessage): string | undefined {
+function fastModeQuery(req: IncomingMessage): { sessionId: string; model: string | null } | undefined {
   const rawUrl = req.url;
   if (typeof rawUrl !== "string") return undefined;
   try {
     const url = new URL(rawUrl, "http://dsh.invalid");
     const values = url.searchParams.getAll("sessionId");
     return values.length === 1 && isFastModeSessionId(values[0])
-      ? values[0]
+      ? { sessionId: values[0], model: url.searchParams.get("model") }
       : undefined;
   } catch {
     return undefined;
@@ -861,6 +862,16 @@ export function registerOpenAICodexAuthRoutes(
         )
       : new OpenAICodexTrustedOriginsStore());
   ctx.effect(() => {
+    const registerOwnerRoute = (route: WebRoute): (() => void) =>
+      ctx.webServer.register({
+        ...route,
+        auth: "required",
+        handler(req, res, peer) {
+          if (peer?.principal.kind !== "owner")
+            return json(res, 403, { error: "forbidden" });
+          return route.handler(req, res, peer);
+        },
+      });
     const authorize = async (
       req: IncomingMessage,
       res: ServerResponse
@@ -871,7 +882,7 @@ export function registerOpenAICodexAuthRoutes(
       return false;
     };
     const routes = [
-      ctx.webServer.register({
+      registerOwnerRoute({
         kind: "exact",
         path: OPENAI_CODEX_AUTH_STATUS_PATH,
         handler: async (req, res) => {
@@ -881,7 +892,7 @@ export function registerOpenAICodexAuthRoutes(
           json(res, 200, await auth.status());
         },
       }),
-      ctx.webServer.register({
+      registerOwnerRoute({
         kind: "exact",
         path: OPENAI_CODEX_AUTH_LOGIN_PATH,
         handler: async (req, res) => {
@@ -909,7 +920,7 @@ export function registerOpenAICodexAuthRoutes(
           }
         },
       }),
-      ctx.webServer.register({
+      registerOwnerRoute({
         kind: "exact",
         path: OPENAI_CODEX_AUTH_CANCEL_PATH,
         handler: async (req, res) => {
@@ -924,7 +935,7 @@ export function registerOpenAICodexAuthRoutes(
           }
         },
       }),
-      ctx.webServer.register({
+      registerOwnerRoute({
         kind: "exact",
         path: OPENAI_CODEX_AUTH_LOGOUT_PATH,
         handler: async (req, res) => {
@@ -939,7 +950,7 @@ export function registerOpenAICodexAuthRoutes(
           }
         },
       }),
-      ctx.webServer.register({
+      registerOwnerRoute({
         kind: "exact",
         path: OPENAI_CODEX_FAST_MODE_PATH,
         handler: async (req, res) => {
@@ -947,9 +958,14 @@ export function registerOpenAICodexAuthRoutes(
             return json(res, 405, { error: "method not allowed" });
           if (!(await authorize(req, res))) return;
           if (req.method === "GET") {
-            const sessionId = fastModeSessionIdFromQuery(req);
-            if (sessionId === undefined)
-              return json(res, 400, { error: "invalid input" });
+            const query = fastModeQuery(req);
+            if (query === undefined) return json(res, 400, { error: "invalid input" });
+            const { sessionId, model } = query;
+            if (model === OPENAI_CODEX_LUNA_RESERVE_MODEL ||
+              (model !== null && imageTools?.modelCatalogSnapshot().availableModels
+                .find(entry => entry.id === model)?.supportsFastMode === false)) {
+              return json(res, 200, { enabled: false, supported: false });
+            }
             return json(res, 200, {
               enabled:
                 imageTools?.fastModeSnapshot().fastModeDefault === true ||
@@ -984,7 +1000,7 @@ export function registerOpenAICodexAuthRoutes(
       ...(imageTools === undefined
         ? []
         : [
-            ctx.webServer.register({
+            registerOwnerRoute({
               kind: "exact",
               path: OPENAI_CODEX_IMAGE_TOOL_SETTINGS_PATH,
               handler: async (req, res) => {
@@ -1006,7 +1022,7 @@ export function registerOpenAICodexAuthRoutes(
                 }
               },
             }),
-            ctx.webServer.register({
+            registerOwnerRoute({
               kind: "exact",
               path: OPENAI_CODEX_RESPONSE_API_SETTINGS_PATH,
               handler: async (req, res) => {
@@ -1028,7 +1044,7 @@ export function registerOpenAICodexAuthRoutes(
                 }
               },
             }),
-            ctx.webServer.register({
+            registerOwnerRoute({
               kind: "exact",
               path: OPENAI_CODEX_CONTEXT_WINDOW_SETTINGS_PATH,
               handler: async (req, res) => {
@@ -1050,7 +1066,7 @@ export function registerOpenAICodexAuthRoutes(
                 }
               },
             }),
-            ctx.webServer.register({
+            registerOwnerRoute({
               kind: "exact",
               path: OPENAI_CODEX_MODEL_CATALOG_SETTINGS_PATH,
               handler: async (req, res) => {
@@ -1072,7 +1088,7 @@ export function registerOpenAICodexAuthRoutes(
                 }
               },
             }),
-            ctx.webServer.register({
+            registerOwnerRoute({
               kind: "exact",
               path: OPENAI_CODEX_FAST_MODE_SETTINGS_PATH,
               handler: async (req, res) => {
@@ -1094,7 +1110,7 @@ export function registerOpenAICodexAuthRoutes(
                 }
               },
             }),
-            ctx.webServer.register({
+            registerOwnerRoute({
               kind: "exact",
               path: OPENAI_CODEX_MODEL_FALLBACK_SETTINGS_PATH,
               handler: async (req, res) => {
@@ -1120,7 +1136,7 @@ export function registerOpenAICodexAuthRoutes(
       ...(proxySettings === undefined
         ? []
         : [
-            ctx.webServer.register({
+            registerOwnerRoute({
               kind: "exact",
               path: OPENAI_CODEX_PROXY_SETTINGS_PATH,
               handler: async (req, res) => {

@@ -18,7 +18,7 @@ Status: implemented
 
 ## 模型适配器与压缩
 
-bundle 使用公开的 `PiAiAdapter` 以及随附的 `openai-codex` provider 和模型目录。凭据解析器会刷新 OAuth 状态，并把所得 bearer token 作为显式的单次请求凭据传入。它不会发现环境中的 API Key，也不依赖 dsh 的私有适配器辅助函数。按会话维护的 Fast Mode registry 只会为 Web 输入框中已开启开关的会话加入 `service_tier: priority`。升级到 rc.7 后，adapter 还会在读取历史时把旧版 pi-ai replay envelope 提升为当前 response／block 结构，从而保留已有会话的原生 reasoning 与 tool 元数据。
+bundle 使用公开的 `PiAiAdapter` 以及随附的 `openai-codex` provider 和模型目录。凭据解析器会刷新 OAuth 状态，并把所得 bearer token 作为显式的单次请求凭据传入。它不会发现环境中的 API Key，也不依赖 dsh 的私有适配器辅助函数。开启会话快速模式或全局强制开启后，插件会为支持该功能的模型加入 `service_tier: priority`。adapter 还会在读取历史时把旧版 pi-ai replay envelope 提升为当前 response／block 结构，从而保留已有会话的原生 reasoning 与 tool 元数据。
 
 账号用量投影只保留当前 Codex 客户端理解的两种后端 `rate_limit_upsell` 恢复形式：有序的 `model_recovery` 与 `luna_reserve`。自动恢复默认关闭。启用后，最近一次成功的用量读取可以在不延迟正常请求的前提下预先选择回退；某次请求以 `QUOTA` 失败时，会强制刷新一次用量，并且只在该结果能解析出另一个兼容模型时接管一次重试。否则，原始失败仍交给 Harness 的普通重试 waterfall。
 
@@ -52,15 +52,15 @@ Codex 模型从 provider 目录继承其声明的输入模态。现有 dsh Web �
 
 ## 搜索与会话历史
 
-bundle 为 dsh 现有的 `web_search` 工具注册提供方。它使用 Codex 独立搜索端点与同一份可刷新 OAuth 凭据，把结构化文本结果转换为规范化的 HTTP(S) 引用，并支持 cached、indexed 和 live 模式。端点固定，profile 配置无法把 bearer token 重定向到其他地址。
+bundle 为 dsh 现有的 `web_search` 工具注册提供方。它使用 Codex 独立搜索端点与同一份可刷新 OAuth 凭据，把结构化文本结果转换为规范化的 HTTP(S) 引用，并支持 cached、indexed 和 live 模式。端点固定，profile 配置无法把 bearer token 重定向到其他地址。显式配置的 `searchModel` 优先。否则搜索会沿用[发起搜索的 Codex 模型](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/ext/web-search/src/tool.rs)，没有 Codex 路由时使用 `gpt-6.2-sol`。
 
-0.3.0 之前的版本把解析后的请求记录为 `web/openai-codex-search-llm-request`。DSH 历史格式迁移所用的事件清单在构建时冻结，因此不带 `ignorable: true` 的外部事件无法通过迁移。0.3.0 不再生成该事件；旧名称只为同 generation 读取继续注册。`repair-session` 会验证受影响的历史 payload，在官方格式目录重映射 Session 时换入保持事件数量不变的内部标记，随后把它恢复为带 `ignorable: true` 的原事件，校验当前产物，并独占发布新的当前 generation，全程不修改源文件。
+0.3.0 之前的版本把解析后的请求记录为 `web/openai-codex-search-llm-request`。DSH 历史格式迁移所用的事件清单在构建时冻结，因此不带 `ignorable: true` 的外部事件无法通过迁移。0.3.0 不再生成该事件；旧名称只为同 generation 读取继续注册。`repair-session` 会验证受影响的历史 payload，在官方格式目录重映射 Session 时换入保持事件数量不变的内部标记，随后把它恢复为带 `ignorable: true` 的原事件，校验后在同一目录发布 v3 文件，全程不修改源文件。后续迁移到 v4 需要子会话历史，由 DSH 负责。
 
 插件既不写入已停用的通用 `web/search-model-request` 事件，也不创建私有搜索请求 sidecar。Harness 的 `tool/call` 和 `tool/result` 继续构成持久搜索历史。
 
 ## 组合
 
-`cordis.patch.yml` 提供一条 `llm-openai-codex` 配置项，为新建 agent 选择 `openai-codex` / `gpt-5.6-sol`，并选择对应的搜索提供方。用户 settings 中已经保存的模型仍然优先。shell、文件系统、skills、MCP、subagents、权限、附件、压缩与 `web_search` 工具仍由选定的 dsh profile 提供。
+`cordis.patch.yml` 提供一条 `llm-openai-codex` 配置项，为新建 agent 选择 `openai-codex` / `gpt-6.3-astra`，并选择对应的搜索提供方。用户 settings 中已经保存的模型仍然优先。shell、文件系统、skills、MCP、subagents、权限、附件、压缩与 `web_search` 工具仍由选定的 dsh profile 提供。
 
 ## 后果
 

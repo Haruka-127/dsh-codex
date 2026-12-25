@@ -8,13 +8,13 @@ import {
 } from '../src/auth-routes.ts'
 import { FastModeRegistry } from '../src/fast-mode.ts'
 import type { OpenAICodexCredentialStore } from '../src/store.ts'
-import type { ImageToolPolicy } from '../src/tool-policy.ts'
+import { ImageToolPolicy } from '../src/tool-policy.ts'
 
 const store = {} as OpenAICodexCredentialStore
 
 interface CapturedRoute {
   path: string
-  handler(req: IncomingMessage, res: ServerResponse): Promise<void> | void
+  handler(req: IncomingMessage, res: ServerResponse, peer?: { principal: { kind: string } }): Promise<void> | void
 }
 
 function routes(registry = new FastModeRegistry(), policy?: ImageToolPolicy): CapturedRoute[] {
@@ -22,7 +22,10 @@ function routes(registry = new FastModeRegistry(), policy?: ImageToolPolicy): Ca
   const ctx = {
     webServer: {
       register(route: CapturedRoute) {
-        captured.push(route)
+        captured.push({
+          ...route,
+          handler: (req, res) => route.handler(req, res, { principal: { kind: 'owner' } }),
+        })
         return () => undefined
       },
     },
@@ -144,6 +147,17 @@ describe('OpenAI Codex Fast Mode routes', () => {
 })
 
 describe('OpenAI Codex Fast Mode default preference', () => {
+  it.each(['gpt-reserve', 'gpt-standard'])('reports Fast Mode unavailable for %s', async model => {
+    const policy = new ImageToolPolicy({ fastModeDefault: true }, [
+      { id: 'gpt-standard', name: 'Standard', contextWindow: 272000, supportsFastMode: false },
+    ])
+    const result = response()
+    await fastRoute(undefined, policy).handler(request({
+      method: 'GET', url: `${OPENAI_CODEX_FAST_MODE_PATH}?sessionId=a&model=${model}`,
+    }), result)
+    expect(bodyOf(result)).toEqual({ enabled: false, supported: false })
+  })
+
   it('reports enabled for any session while the default is forced on', async () => {
     const registry = new FastModeRegistry()
     const policy = {

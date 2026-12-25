@@ -24,7 +24,7 @@ web/openai-codex-search-llm-request
 
 - 源文件必须采用规范的 `session[.vN].jsonl` 或 `session[.vN].jsonl.zstd` 文件名，是单链接普通文件，并且在 POSIX 上仅属主可访问。
 - 递归发现不会跟随符号链接目录。若最新版本同时存在两种编码，命令会报告歧义，不会自行猜测。
-- 支持 v0、v1 与 v2 源文件；0.3.0 命令以 DSH 0.1.5 当前的 v3 格式为目标。
+- 支持 v0、v1 与 v2 源文件；修复命令以历史版本 v3 为目标。
 - 绝不修改或删除源文件路径、字节或文件身份。
 - 目标为同目录的 `session.v3.jsonl` 或 `session.v3.jsonl.zstd`，并保持源文件编码。
 - 发布先完整写入并同步同目录临时文件，再通过硬链接独占创建目标；绝不覆盖已有目标。
@@ -98,7 +98,7 @@ dsh plugin --profile web exec dsh-codex repair-session --apply
 之后依次执行：
 
 1. 用唯一且保持事件数量不变的内部标记临时替换每个旧事件；
-2. 把完整历史 Session 交给 DSH 0.1.5 官方相邻格式目录处理；
+2. 把完整历史 Session 交给 当前安装的 DSH 历史格式目录处理；
 3. 由官方迁移折叠 stream 并重映射 Session 序号引用；
 4. 在迁移后的标记位置恢复原始 Codex event data，并添加 `ignorable: true`；
 5. 校验并编码完整 v3 产物；
@@ -134,5 +134,5 @@ dsh plugin --profile web exec dsh-codex repair-session --apply
 - 命令只修复 `web/openai-codex-search-llm-request`，不会绕过文件损坏或其他未知 required event。
 - 不重写 v3 文件。
 - 执行期间会物化所选压缩字节、解码后的 JSONL 与最终逻辑产物；超大 Session 需要相应的可用内存。
-- 配合 DSH 0.1.7-rc.2 时，修复命令仍有意发布 v3。需要收集子 Session 事实、理解父子关系的 v3→v4 迁移属于 Harness 持久化层；这个独立修复命令不会伪造这些事实。
+- 修复命令只发布 v3。需要收集子 Session 事实、理解父子关系的 v3→v4 迁移属于 Harness 持久化层；这个独立修复命令不会伪造这些事实。
 - dsh-codex 0.3.0 不再写入新的旧事件；该命令只是为早期版本提供的临时兼容工具。

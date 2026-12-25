@@ -37,14 +37,14 @@ export const en = {
   fastModeLoadingTitle: "Fast Mode state is loading for this conversation.",
   fastModeUnavailableTitle: "Fast Mode is unavailable for this conversation.",
   fastModeEnabledTitle:
-    "Current: 1.5× speed, with faster quota consumption. Click to switch to Standard speed.",
-  fastModeDisabledTitle: "Current: Standard speed. Click to enable 1.5× speed.",
+    "Fast Mode uses more quota. Click to switch to standard speed.",
+  fastModeDisabledTitle: "Standard speed. Click to enable Fast Mode.",
   fastMode: "Fast Mode",
   fastModeIntro:
     "Speed up Codex requests with the provider's priority service tier.",
-  fastModeDefault: "Force 1.5× speed by default",
+  fastModeDefault: "Force Fast Mode by default",
   fastModeDefaultHint:
-    "When enabled, every conversation uses 1.5× speed with faster quota consumption, without toggling the per-conversation ⚡ switch.",
+    "Use Fast Mode for every supported model without toggling the per-conversation ⚡ switch. This uses more quota.",
   fastModeSettingsFailed: "Fast Mode settings could not be saved.",
   modelFallback: "Automatic model fallback",
   modelFallbackIntro:
@@ -180,13 +180,13 @@ export const zh: { [Key in OpenAICodexSettingsKey]: string } = {
   composerWeeklyQuotaSummary: "Codex 周额度：剩余 {percent}%；重置时间 {time}",
   fastModeLoadingTitle: "正在加载此对话的 Fast Mode 状态。",
   fastModeUnavailableTitle: "此对话暂时无法使用 Fast Mode。",
-  fastModeEnabledTitle: "当前：1.5 倍速度，额度消耗更快。点击切换到标准速度",
-  fastModeDisabledTitle: "当前：标准速度。点击开启 1.5 倍速度",
+  fastModeEnabledTitle: "快速模式消耗更多额度。点击切换到标准速度",
+  fastModeDisabledTitle: "当前为标准速度。点击开启快速模式",
   fastMode: "Fast Mode",
   fastModeIntro: "通过提供方的 priority service tier 加速 Codex 请求。",
-  fastModeDefault: "默认强制开启 1.5 倍速",
+  fastModeDefault: "默认强制开启快速模式",
   fastModeDefaultHint:
-    "开启后所有会话默认使用 1.5 倍速，额度消耗更快，无需逐会话点击 ⚡ 开关。",
+    "开启后所有支持的模型都使用快速模式，额度消耗更快，无需逐会话点击 ⚡ 开关。",
   fastModeSettingsFailed: "无法保存 Fast Mode 设置。",
   modelFallback: "自动模型回退",
   modelFallbackIntro:

@@ -6,6 +6,7 @@ import {
   assertNoOpenAICodexProviderConflict,
   diagnoseOpenAICodex,
 } from '../src/doctor.ts'
+import { SUPPORTED_PI_AI_VERSION } from '../src/compatibility.ts'
 
 let root: string | undefined
 
@@ -59,7 +60,8 @@ describe('dsh-codex doctor', () => {
       },
     })
     expect(report.compatibility.status).toBe('incompatible')
-    expect(report.hints.join('\n')).toMatch(/pin @earendil-works\/pi-ai to 1\.1\.0/)
+    expect(report.hints.join('\n')).toContain('Unsupported Node.js version: use ^24.22.3 || >=26.13.1')
+    expect(report.hints.join('\n')).toContain(`pin @earendil-works/pi-ai to ${SUPPORTED_PI_AI_VERSION}`)
   })
 
   it('reports unknown compatibility without pretending it is supported', async () => {

@@ -3,12 +3,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Context, CordisError } from '@deepseek-ai/cordis'
-import LocalAttachmentStore from '@deepseek-ai/dsh-attachment-local'
-import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
-import LlmRuntime, { ToolCallId } from '@deepseek-ai/dsh-llm'
-import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import ToolRuntime, { defineTool } from '@deepseek-ai/dsh-tools'
-import WebRuntime from '@deepseek-ai/dsh-web'
+import { AttachmentId } from '@deepseek-ai/dsh-attachment'
+import { ToolCallId } from '@deepseek-ai/dsh-llm'
+import { defineTool, projectToolSchema, ToolRegistryUnavailableError } from '@deepseek-ai/dsh-tools'
+import { installImageTools } from './image-tool-context.ts'
 import * as OpenAICodex from '../src/index.ts'
 import { enhancedReadImageTool, installReadImageEnhancement } from '../src/read-image-enhancement.ts'
 import { ImageToolPolicy } from '../src/tool-policy.ts'
@@ -65,7 +63,11 @@ function baseReadImage(context: Context) {
           },
         },
       },
-      render: () => [],
+      render: (_args, value) => [
+        { type: 'text', text: 'Rendered by Harness read_image' },
+        { type: 'image', attachment: { ...value.image, attachmentId: AttachmentId(value.image.attachmentId) } },
+      ],
+      presentationMeta: (_args, value) => ({ path: value.path }),
     },
     isConcurrencySafe: () => true,
     async execute(args) {
@@ -89,13 +91,7 @@ function baseReadImage(context: Context) {
 async function setup(publicHttpRuntime?: PublicHttpRuntime): Promise<Context> {
   const context = new Context()
   ctx = context
-  await context.plugin(SystemPrompt)
-  await context.plugin(ToolRuntime, { mode: 'native' })
-  await context.plugin(LocalFileSystem, { cwd: workspace })
-  await context.plugin(LocalAttachmentStore, { dshHome })
-  await context.plugin(LlmRuntime)
-  await context.plugin(WebRuntime)
-  await context.plugin(OpenAICodex)
+  await installImageTools(context, workspace, dshHome)
   context.tools.register(enhancedReadImageTool(context, baseReadImage(context), publicHttpRuntime))
   return context
 }
@@ -116,13 +112,17 @@ async function readImage(
   arguments_: { file_path?: string; url?: string },
   model = 'gpt-5.6-sol',
 ) {
-  return context.tools.execute({
+  const { results } = await context.tools.execute({
     signal,
-    callId: ToolCallId(`read-image-${++callCounter}`),
-    name: OpenAICodex.READ_IMAGE_TOOL_NAME,
-    arguments: arguments_,
+    calls: [{
+      type: 'tool-call',
+      id: ToolCallId(`read-image-${++callCounter}`),
+      name: OpenAICodex.READ_IMAGE_TOOL_NAME,
+      arguments: JSON.stringify(arguments_),
+    }],
     agent: agentOn(model) as never,
   })
+  return results[0]!.result
 }
 
 describe('read_image enhancement', () => {
@@ -169,14 +169,54 @@ describe('read_image enhancement', () => {
 
     installReadImageEnhancement(root, new ImageToolPolicy())
 
-    expect(root.tools.get('read_image', agent as never)?.description).toContain('HTTP(S) URL')
+    const initial = root.tools.get('read_image', agent as never)
+    expect(initial?.description).toContain('HTTP(S) URL')
     expect(root.tools.get('read_image')).toBeUndefined()
+    toolsChanged?.()
+    expect(root.tools.get('read_image', agent as never)).toBe(initial)
 
     inherited = second
     toolsChanged?.()
     expect(root.tools.get('read_image', agent as never)?.description).toContain('HTTP(S) URL')
     cleanup?.()
     expect(root.tools.get('read_image', agent as never)).toBe(second)
+  })
+
+  it('waits for a native root and leaves bindings untouched under a PTC root', () => {
+    const ctx = {} as Context
+    const nativeReadImage = baseReadImage(ctx)
+    let selected: 'missing' | 'native' | 'ptc' = 'missing'
+    let toolsChanged: (() => void) | undefined
+    const dispose = vi.fn()
+    const register = vi.fn(() => dispose)
+    const agent = { id: 'agent-with-changing-root', ctx: { tools: { register } } }
+    const get = vi.fn((_name: string, scope?: object) => {
+      if (scope === undefined) return nativeReadImage
+      if (selected === 'missing') throw new ToolRegistryUnavailableError()
+      return selected === 'native' ? nativeReadImage : undefined
+    })
+    Object.assign(ctx, {
+      tools: { get },
+      agents: { list: () => [agent], get: () => agent },
+      on: (name: string, listener: () => void) => {
+        if (name === 'tools/change') toolsChanged = listener
+        return () => undefined
+      },
+      effect: (effect: () => () => void) => effect(),
+    })
+
+    installReadImageEnhancement(ctx, new ImageToolPolicy())
+    expect(register).not.toHaveBeenCalled()
+
+    selected = 'native'
+    toolsChanged?.()
+    expect(register).toHaveBeenCalledOnce()
+
+    selected = 'ptc'
+    toolsChanged?.()
+    expect(dispose).toHaveBeenCalledOnce()
+    expect(register).toHaveBeenCalledOnce()
+    expect(get).not.toHaveBeenCalledWith('read_image')
   })
 
   it('does not recreate the scoped shadow while the agent context unloads', () => {
@@ -266,10 +306,11 @@ describe('read_image enhancement', () => {
 
   it('advertises separate local-path and HTTP(S) URL inputs', async () => {
     const context = await setup()
-    const schema = context.tools.schemas().find(tool => tool.name === 'read_image')
+    const tool = context.tools.get('read_image')!
+    const schema = projectToolSchema(tool, false)
 
-    expect(schema?.description).toContain('HTTP(S) URL')
-    expect(schema?.parameters).toMatchObject({
+    expect(schema.description).toContain('HTTP(S) URL')
+    expect(schema.parameters).toMatchObject({
       properties: {
         file_path: { type: 'string' },
         url: { type: 'string' },
@@ -285,6 +326,7 @@ describe('read_image enhancement', () => {
 
     expect(result.isError).toBe(false)
     expect(delegatedPaths).toEqual(['pixel.png'])
+    expect(result.content).toContainEqual({ type: 'text', text: 'Rendered by Harness read_image' })
     expect(result.content.some(block => block.type === 'image')).toBe(true)
   })
 

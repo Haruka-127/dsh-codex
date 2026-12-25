@@ -18,7 +18,7 @@ Credentials are stored as a versioned JSON document at `$DSH_HOME/.openai-codex-
 
 ## Model adapter and compaction
 
-The bundle constructs the public `PiAiAdapter` with the installed `openai-codex` provider and model catalog. Its credential resolver refreshes OAuth state and supplies the resulting bearer token as an explicit request credential. It does not discover ambient API keys or require a private dsh adapter helper. A per-session Fast Mode registry adds `service_tier: priority` only to requests for sessions whose Web composer toggle is enabled. On rc.7, the adapter also lifts the previous pi-ai replay envelope into the current response/block form while reading history, preserving native reasoning and tool metadata from existing sessions.
+The bundle constructs the public `PiAiAdapter` with the installed `openai-codex` provider and model catalog. Its credential resolver refreshes OAuth state and supplies the resulting bearer token as an explicit request credential. It does not discover ambient API keys or require a private dsh adapter helper. Fast Mode requests `service_tier: priority` on supported routes when enabled for a session or forced globally. The adapter lifts the previous pi-ai replay envelope into the current response/block form while reading history, preserving native reasoning and tool metadata from existing sessions.
 
 The account usage projection preserves only the two backend-owned `rate_limit_upsell` recovery forms understood by the current Codex client: ordered `model_recovery`, and `luna_reserve`. Automatic recovery is disabled by default. When enabled, a cached successful usage read may choose the fallback before a healthy request without delaying it; a `QUOTA` attempt forces one usage refresh and owns one retry only when that refresh resolves a different compatible model. Otherwise the original failure remains available to the ordinary Harness retry waterfall.
 
@@ -52,15 +52,15 @@ Live settings persist the image model and two independent switches. `modifyReadI
 
 ## Search and session history
 
-The bundle registers a provider for dsh's existing `web_search` tool. It uses the Codex standalone search endpoint with the same refreshable OAuth credential, maps structured text results to normalized HTTP(S) citations, and supports cached, indexed, and live modes. The endpoint is fixed so profile configuration cannot redirect the bearer token.
+The bundle registers a provider for dsh's existing `web_search` tool. It uses the Codex standalone search endpoint with the same refreshable OAuth credential, maps structured text results to normalized HTTP(S) citations, and supports cached, indexed, and live modes. The endpoint is fixed so profile configuration cannot redirect the bearer token. An explicit `searchModel` wins. Otherwise search follows the [initiating Codex model](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/ext/web-search/src/tool.rs) and uses `gpt-6.2-sol` when the turn has no Codex route.
 
-Versions before 0.3.0 recorded the resolved request as `web/openai-codex-search-llm-request`. An external event written without `ignorable: true` cannot cross DSH's historical format migrations whose event inventory is frozen at build time, so 0.3.0 stops producing it. The retired name remains registered only for same-generation reads. `repair-session` validates an affected historical payload, substitutes a cardinality-preserving internal marker while the official format catalog remaps the Session, restores the original event with `ignorable: true`, validates the current artifact, and exclusively publishes a new current generation without changing its source.
+Versions before 0.3.0 recorded the resolved request as `web/openai-codex-search-llm-request`. An external event written without `ignorable: true` cannot cross DSH's historical format migrations whose event inventory is frozen at build time, so 0.3.0 stops producing it. The retired name remains registered only for same-generation reads. `repair-session` validates an affected historical payload, substitutes a cardinality-preserving internal marker while the official format catalog remaps the Session, restores the original event with `ignorable: true`, and publishes a validated v3 sibling without changing its source. DSH owns the subsequent migration to v4, which needs child-session history.
 
 The plugin writes neither the discontinued generic `web/search-model-request` event nor a private search-request sidecar. Harness's `tool/call` and `tool/result` remain the durable search history.
 
 ## Composition
 
-`cordis.patch.yml` contributes one `llm-openai-codex` row, selects `openai-codex` / `gpt-5.6-sol` for new agents, and selects the matching search provider. A model saved in user settings still wins. Shell, filesystem, skills, MCP, subagents, permissions, attachments, compaction, and the `web_search` tool remain supplied by the chosen dsh profile.
+`cordis.patch.yml` contributes one `llm-openai-codex` row, selects `openai-codex` / `gpt-6.3-astra` for new agents, and selects the matching search provider. A model saved in user settings still wins. Shell, filesystem, skills, MCP, subagents, permissions, attachments, compaction, and the `web_search` tool remain supplied by the chosen dsh profile.
 
 ## Consequences
 

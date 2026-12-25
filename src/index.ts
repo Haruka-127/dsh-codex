@@ -16,11 +16,11 @@ import type {} from "@deepseek-ai/dsh-tools";
 import type {} from "@deepseek-ai/dsh-fs";
 import type {} from "@deepseek-ai/dsh-settings";
 import type {} from "@deepseek-ai/cordis-plugin-loader";
+import { createOpenAICodexAdapter } from "./adapter.ts";
 import {
-  createOpenAICodexAdapter,
   createOpenAICodexModelProvider,
   openAICodexModelCatalog,
-} from "./adapter.ts";
+} from "./model-catalog.ts";
 import { registerOpenAICodexAuthRoutes } from "./auth-routes.ts";
 import { installReadImageEnhancement } from "./read-image-enhancement.ts";
 import { imagegenTool } from "./imagegen.ts";
@@ -133,7 +133,7 @@ export {
   openAICodexFallbackCandidates,
   resolveOpenAICodexFallback,
 } from "./model-fallback.ts";
-export { OPENAI_CODEX_LUNA_RESERVE_MODEL } from "./adapter.ts";
+export { OPENAI_CODEX_LUNA_RESERVE_MODEL } from "./model-catalog.ts";
 
 export {
   loginOpenAICodex,
@@ -214,7 +214,7 @@ export const Config = z.object({
     z.const(null),
     z.number().step(1).min(1).max(Number.MAX_SAFE_INTEGER),
   ]).default(null).volatile(),
-  searchModel: z.string().default(DEFAULT_OPENAI_CODEX_SEARCH_MODEL),
+  searchModel: z.union([z.const(undefined), z.string()]),
   searchMode: z
     .union(["cached", "indexed", "live"] as const)
     .default(DEFAULT_OPENAI_CODEX_SEARCH_MODE),
@@ -272,7 +272,7 @@ export function apply(ctx: Context, config: Config): void {
   }).entry?.options?.id ?? name;
   const modelProvider = createOpenAICodexModelProvider((input, init) => service.proxy.fetch(input, init));
   const livePreferences = () => ({
-    models: [...liveValue(config.models, openAICodexModelCatalog(modelProvider).map((model) => model.id))],
+    models: liveValue(config.models, undefined),
     contextWindow: liveValue(config.contextWindow, null),
     modifyReadImage: liveValue(config.modifyReadImage, true),
     shareImagegenWithOtherModels: liveValue(config.shareImagegenWithOtherModels, true),
@@ -331,7 +331,11 @@ export function apply(ctx: Context, config: Config): void {
     new OpenAICodexSearchProvider({
       credentials,
       fetch: service.proxy.fetch,
-      model: config.searchModel ?? DEFAULT_OPENAI_CODEX_SEARCH_MODEL,
+      get model() {
+        if (config.searchModel !== undefined) return config.searchModel;
+        const route = ctx.get("agents")?.currentInitiator()?.session.requestHeader()?.config;
+        return route?.provider === OPENAI_CODEX_PROVIDER ? route.model : DEFAULT_OPENAI_CODEX_SEARCH_MODEL;
+      },
       mode: config.searchMode ?? DEFAULT_OPENAI_CODEX_SEARCH_MODE,
       contextSize:
         config.searchContextSize ?? DEFAULT_OPENAI_CODEX_SEARCH_CONTEXT_SIZE,

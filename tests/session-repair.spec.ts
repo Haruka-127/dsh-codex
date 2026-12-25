@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { constants, zstdCompressSync } from 'node:zlib'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createSessionFormatCatalogWithChildren, sessionFormatCatalog } from '@deepseek-ai/dsh-session-format-catalog'
 import { OPENAI_CODEX_SEARCH_MODEL_REQUEST_EVENT } from '../src/search-event.ts'
 import { OPENAI_CODEX_SEARCH_URL } from '../src/search.ts'
 import { repairOpenAICodexSession, repairOpenAICodexSessions } from '../src/session-repair.ts'
@@ -76,6 +77,23 @@ describe('retired Codex search Session repair', () => {
     const targetInfo = await stat(applied.target)
     expect(targetInfo.nlink).toBe(1)
     if (process.platform !== 'win32') expect(targetInfo.mode & 0o777).toBe(0o600)
+  })
+
+  it('leaves the v3 to current migration and child history to the installed DSH catalog', async () => {
+    const source = await fixture()
+    const applied = await repairOpenAICodexSession(source, true)
+    const [header, ...rows] = (await readFile(applied.target, 'utf8')).trimEnd().split('\n').map(line => JSON.parse(line))
+    const catalog = createSessionFormatCatalogWithChildren([{
+      childId: 'child', childCreatedAt: 2, descriptorCount: 1,
+      descriptor: { version: 3, provider: 'spawn', mode: 'one-shot' },
+    }])
+    const restore = catalog.createRestore(header, { recovery: 'strict', validation: 'current' })
+    for (const row of rows) restore.decodeRow(row)
+    const current = restore.finish()
+    expect(current.header.version).toBe(sessionFormatCatalog.currentVersion)
+    expect(current.events).toContainEqual(expect.objectContaining({
+      type: 'subagent/catalog', data: expect.objectContaining({ childId: 'child' }),
+    }))
   })
 
   it('reads every frame of a concatenated Zstandard generation', async () => {

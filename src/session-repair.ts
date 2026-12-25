@@ -254,7 +254,7 @@ async function validatePhysical(path: string, compression: Generation['compressi
   }
 }
 
-function identity(value: Awaited<ReturnType<typeof stat>>): FileIdentity {
+function identity(value: NonNullable<Awaited<ReturnType<typeof stat>>>): FileIdentity {
   return {
     dev: Number(value.dev), ino: Number(value.ino), size: Number(value.size),
     mtimeMs: Number(value.mtimeMs), ctimeMs: Number(value.ctimeMs),

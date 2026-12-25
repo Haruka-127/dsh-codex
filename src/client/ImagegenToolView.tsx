@@ -1,19 +1,16 @@
 /** Inline presentation for imagegen results in the conversation tool stream. */
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { CSSProperties, MouseEvent } from 'react'
-import { createPortal } from 'react-dom'
+import type { CSSProperties } from 'react'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import type { ToolCallViewProps } from '@deepseek-ai/dsh-client-ui-tool/client'
 import type { OpenAICodexSettingsKey } from './locales.ts'
 
-export type ImageLoader = (attachment: ImageAttachmentRef) => Promise<string>
-
-type ImagegenToolViewProps = ToolCallViewProps
-  & {
-    loadImage: ImageLoader
-    t: (key: OpenAICodexSettingsKey, params?: Record<string, unknown>) => string
-  }
+type ImagegenToolViewProps = Pick<ToolCallViewProps,
+  'block' | 'toolName' | 'openFile' | 'inspect' | 'loadImage' | 'useDisclosure' | 'useDocumentPortal'
+> & {
+  t: (key: OpenAICodexSettingsKey, params?: Record<string, unknown>) => string
+}
 
 const rootStyle: CSSProperties = { display: 'flex', flexDirection: 'column' }
 const rowStyle: CSSProperties = { display: 'flex', width: '100%', alignItems: 'center', minHeight: 24, padding: 0, border: 0, background: 'transparent', font: 'inherit', fontSize: 14, lineHeight: '24px', textAlign: 'left', cursor: 'pointer' }
@@ -65,8 +62,9 @@ function resultParts(block: ToolCallViewProps['block']): {
   }
 }
 
-function argsRaw(block: ToolCallViewProps['block']): string {
-  return 'kind' in block ? block.call?.argsRaw ?? '{}' : block.argsRaw
+function argsRaw(block: ToolCallViewProps['block']): string | undefined {
+  if ('kind' in block) return block.call?.argsRaw
+  return block.phase === 'start' ? block.argsRaw : undefined
 }
 
 function prettyJson(raw: string): string {
@@ -94,38 +92,34 @@ function resultOutput(result: ReturnType<typeof resultParts>): string {
   }, null, 2)
 }
 
-function GeneratedImage({ attachment, load, t }: {
+function GeneratedImage({ attachment, loadImage, useDocumentPortal, t }: Pick<ImagegenToolViewProps, 'loadImage' | 'useDocumentPortal' | 't'> & {
   attachment: ImageAttachmentRef
-  load: ImageLoader
-  t: (key: OpenAICodexSettingsKey, params?: Record<string, unknown>) => string
 }) {
+  const Portal = useDocumentPortal()
   const [attempt, setAttempt] = useState(0)
   const [src, setSrc] = useState<string>()
   const [failed, setFailed] = useState(false)
   const [open, setOpen] = useState(false)
   const opener = useRef<HTMLButtonElement | null>(null)
-  const close = useCallback(() => { setOpen(false) }, [])
+  const close = useCallback(() => {
+    setOpen(false)
+    opener.current?.focus()
+  }, [])
 
   useEffect(() => {
     let live = true
     setSrc(undefined)
     setFailed(false)
-    void load(attachment).then(
+    void loadImage(attachment).then(
       value => { if (live) setSrc(value) },
       () => { if (live) setFailed(true) },
     )
     return () => { live = false }
-  }, [attachment, attempt, load])
+  }, [attachment, attempt, loadImage])
 
-  useEffect(() => {
-    if (!open) return
-    const keydown = (event: KeyboardEvent): void => { if (event.key === 'Escape') close() }
-    window.addEventListener('keydown', keydown)
-    return () => {
-      window.removeEventListener('keydown', keydown)
-      opener.current?.focus()
-    }
-  }, [close, open])
+  const onKeyDown = useCallback((event: KeyboardEvent): void => {
+    if (event.key === 'Escape') close()
+  }, [close])
 
   const name = attachment.name ?? t('generatedImage')
   if (failed) {
@@ -145,29 +139,35 @@ function GeneratedImage({ attachment, load, t }: {
           ? <span style={placeholderStyle}>{t('imageLoading')}</span>
           : <img src={src} alt={name} style={imageStyle} />}
       </button>
-      {open && src !== undefined
-        ? createPortal(
-            <div role="dialog" aria-modal="true" aria-label={t('imagePreview')} style={backdropStyle} onMouseDown={close}>
-              <img src={src} alt={name} style={previewStyle} onMouseDown={(event: MouseEvent) => { event.stopPropagation() }} />
-              <button type="button" aria-label={t('imageClose')} style={closeStyle} onClick={close}>×</button>
-            </div>,
-            document.body,
-          )
-        : null}
+      {open && src !== undefined ? (
+        <Portal onKeyDown={onKeyDown}>
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={t('imagePreview')}
+            data-window-drag-exclude=""
+            style={backdropStyle}
+            onMouseDown={event => { if (event.target === event.currentTarget) close() }}
+          >
+            <img src={src} alt={name} style={previewStyle} />
+            <button type="button" autoFocus aria-label={t('imageClose')} style={closeStyle} onClick={close}>×</button>
+          </div>
+        </Portal>
+      ) : null}
     </>
   )
 }
 
 /** A visible imagegen row: its generated attachment stays in the transcript and opens at original size. */
-export function ImagegenToolView({ block, toolName, openFile, inspect, loadImage, t }: ImagegenToolViewProps) {
-  const [expanded, setExpanded] = useState(false)
+export function ImagegenToolView({ block, toolName, openFile, inspect, loadImage, useDisclosure, useDocumentPortal, t }: ImagegenToolViewProps) {
+  const { expanded, toggle } = useDisclosure()
   const result = resultParts(block)
   const input = argsRaw(block)
-  const summary = promptSummary(input)
+  const summary = input === undefined ? block.args.text('prompt') ?? '' : promptSummary(input)
   const output = resultOutput(result)
   return (
     <div style={rootStyle} data-tool="imagegen">
-      <button type="button" style={rowStyle} aria-expanded={expanded} onClick={() => { setExpanded(value => !value) }}>
+      <button type="button" style={rowStyle} aria-expanded={expanded} onClick={toggle}>
         <span aria-hidden="true" style={{ ...iconStyle, transform: expanded ? 'rotate(90deg)' : undefined }}>›</span>
         <span style={titleStyle}>{t('toolCallTitle')}</span>
         <span aria-hidden="true" style={separatorStyle} />
@@ -179,27 +179,31 @@ export function ImagegenToolView({ block, toolName, openFile, inspect, loadImage
       </button>
       {expanded ? (
         <>
-          <div style={ioCardStyle}>
-            <div style={ioSectionStyle}>
-              <span style={ioLabelStyle}>IN</span>
-              <pre style={ioTextStyle}>{prettyJson(input)}</pre>
-            </div>
-            {output !== '' ? (
-              <>
-                <span aria-hidden="true" style={dividerStyle} />
+          {input === undefined && output === '' ? null : (
+            <div style={ioCardStyle}>
+              {input === undefined ? null : (
                 <div style={ioSectionStyle}>
-                  <span style={ioLabelStyle}>OUT</span>
-                  <pre style={{ ...ioTextStyle, ...(result.failed ? { color: 'var(--dsw-alias-state-error-primary)' } : {}) }}>{output}</pre>
+                  <span style={ioLabelStyle}>IN</span>
+                  <pre style={ioTextStyle}>{prettyJson(input)}</pre>
                 </div>
-              </>
-            ) : null}
-          </div>
+              )}
+              {output !== '' ? (
+                <>
+                  {input === undefined ? null : <span aria-hidden="true" style={dividerStyle} />}
+                  <div style={ioSectionStyle}>
+                    <span style={ioLabelStyle}>OUT</span>
+                    <pre style={{ ...ioTextStyle, ...(result.failed ? { color: 'var(--dsw-alias-state-error-primary)' } : {}) }}>{output}</pre>
+                  </div>
+                </>
+              ) : null}
+            </div>
+          )}
           {inspect === undefined ? null : <button type="button" style={inspectButtonStyle} onClick={inspect}>{t('inspectToolCall')}</button>}
         </>
       ) : null}
       {result.image === undefined ? null : (
         <div style={imageWrapStyle}>
-          <GeneratedImage attachment={result.image} load={loadImage} t={t} />
+          <GeneratedImage attachment={result.image} loadImage={loadImage} useDocumentPortal={useDocumentPortal} t={t} />
         </div>
       )}
       {result.path === undefined ? null : (

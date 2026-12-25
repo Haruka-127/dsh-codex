@@ -1,9 +1,9 @@
 import { Context } from "@deepseek-ai/cordis";
 import { agentEvents } from "@deepseek-ai/dsh-agent";
-import type { Agent } from "@deepseek-ai/dsh-agent";
+import type { Agent, RequestFinishPayload } from "@deepseek-ai/dsh-agent";
 import type { LlmCallConfig, LlmResolvedModelInfo } from "@deepseek-ai/dsh-llm";
 import { describe, expect, it, vi } from "vitest";
-import { OPENAI_CODEX_LUNA_RESERVE_MODEL } from "../src/adapter.ts";
+import { OPENAI_CODEX_LUNA_RESERVE_MODEL } from "../src/model-catalog.ts";
 import {
   openAICodexFallbackCandidates,
   installOpenAICodexModelFallback,
@@ -37,6 +37,24 @@ function model(
       defaultEffort: efforts[0],
     },
   } as unknown as LlmResolvedModelInfo;
+}
+
+function finishPayload(
+  config: LlmCallConfig,
+  failure: { code: string; message: string },
+  signal: AbortSignal
+): Omit<RequestFinishPayload, "agent"> {
+  return {
+    turn: 1,
+    step: 1,
+    attemptId: "attempt" as never,
+    config,
+    reason: { kind: "error", failure: failure as never },
+    startTime: 0,
+    endTime: 1,
+    retryPolicy: undefined,
+    signal,
+  };
 }
 
 describe("backend-authorized model fallback", () => {
@@ -177,20 +195,17 @@ describe("backend-authorized model fallback", () => {
 
     await events.waterfall(
       "agent/pre-step",
-      { messages: [], turn: 1, step: 1, signal },
+      { messages: [], turn: 1, step: 1, signal, modelSelection: source },
       () => Promise.resolve({ kind: "enter", messages: [] })
     );
     await expect(
       events.waterfall(
-        "agent/request-error",
-        {
-          turn: 1,
-          step: 1,
-          provider: OPENAI_CODEX_PROVIDER,
-          failure: { code: "QUOTA", message: "usage exhausted" },
-          retryPolicy: undefined,
-          signal,
-        },
+        "agent/request-finish",
+        finishPayload(
+          source,
+          { code: "QUOTA", message: "usage exhausted" },
+          signal
+        ),
         () => Promise.resolve(undefined)
       )
     ).resolves.toEqual({ kind: "retry" });
@@ -211,15 +226,12 @@ describe("backend-authorized model fallback", () => {
     const delegatedFallbackFailure = vi.fn(async () => undefined);
     await expect(
       events.waterfall(
-        "agent/request-error",
-        {
-          turn: 1,
-          step: 1,
-          provider: OPENAI_CODEX_PROVIDER,
-          failure: { code: "QUOTA", message: "fallback also exhausted" },
-          retryPolicy: undefined,
-          signal,
-        },
+        "agent/request-finish",
+        finishPayload(
+          requestHeader,
+          { code: "QUOTA", message: "fallback also exhausted" },
+          signal
+        ),
         delegatedFallbackFailure
       )
     ).resolves.toBeUndefined();
@@ -272,17 +284,14 @@ describe("backend-authorized model fallback", () => {
     const events = agentEvents(ctx, agent);
     const signal = new AbortController().signal;
     const delegated = vi.fn(async () => undefined);
-    const failure = {
-      turn: 1,
-      step: 1,
-      provider: OPENAI_CODEX_PROVIDER,
-      failure: { code: "QUOTA", message: "original quota error" },
-      retryPolicy: undefined,
-      signal,
-    } as const;
+    const failure = finishPayload(
+      source,
+      { code: "QUOTA", message: "original quota error" },
+      signal
+    );
 
     await expect(
-      events.waterfall("agent/request-error", failure, delegated)
+      events.waterfall("agent/request-finish", failure, delegated)
     ).resolves.toBeUndefined();
     expect(delegated).toHaveBeenCalledOnce();
     expect(service.usage).not.toHaveBeenCalled();
@@ -290,10 +299,54 @@ describe("backend-authorized model fallback", () => {
     enabled = true;
     delegated.mockClear();
     await expect(
-      events.waterfall("agent/request-error", failure, delegated)
+      events.waterfall("agent/request-finish", failure, delegated)
     ).resolves.toBeUndefined();
     expect(delegated).toHaveBeenCalledOnce();
     expect(service.usage).toHaveBeenCalledWith(true);
+
+    dispose();
+    await ctx.fiber.dispose();
+  });
+
+  it("ignores successful request finishes without retrying", async () => {
+    const ctx = new Context();
+    ctx.provide("llm", { resolveModelInfo: vi.fn() } as never);
+    const service = {
+      modelFallbackPreferences: () => ({ automaticModelFallback: true }),
+      usageSnapshot: () => undefined,
+      usage: vi.fn(async () => ({ rateLimits: [] })),
+    } as unknown as OpenAICodexService;
+    const dispose = installOpenAICodexModelFallback(ctx, service);
+    const source = { provider: OPENAI_CODEX_PROVIDER, model: "gpt-6.3-astra" };
+    const agent = {
+      id: "session" as never,
+      ctx,
+      options: source,
+      session: {
+        deriveMessages: () => [],
+        requestHeader: () => ({ config: source }),
+      },
+    } as unknown as Agent;
+    const events = agentEvents(ctx, agent);
+    const signal = new AbortController().signal;
+    const delegated = vi.fn(async () => ({ kind: "retry" as const }));
+
+    await expect(
+      events.waterfall(
+        "agent/request-finish",
+        {
+          ...finishPayload(
+            source,
+            { code: "QUOTA", message: "unused" },
+            signal
+          ),
+          reason: { kind: "stop" },
+        },
+        delegated
+      )
+    ).resolves.toEqual({ kind: "retry" });
+    expect(delegated).toHaveBeenCalledOnce();
+    expect(service.usage).not.toHaveBeenCalled();
 
     dispose();
     await ctx.fiber.dispose();
