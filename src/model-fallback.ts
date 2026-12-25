@@ -4,7 +4,7 @@ import type { Context } from "@deepseek-ai/cordis";
 import type {
   Agent,
   PreStepDecision,
-  RequestErrorAction,
+  RequestFinishAction,
 } from "@deepseek-ai/dsh-agent";
 import {
   contentHasImage,
@@ -302,17 +302,22 @@ export function installOpenAICodexModelFallback(
     { prepend: true }
   );
   const disposeError = ctx.on(
-    "agent/request-error",
-    async (payload, next): Promise<RequestErrorAction> => {
+    "agent/request-finish",
+    async (payload, next): Promise<RequestFinishAction> => {
+      if (!service.modelFallbackPreferences().automaticModelFallback) {
+        return await next();
+      }
       if (
-        !service.modelFallbackPreferences().automaticModelFallback ||
-        payload.provider !== OPENAI_CODEX_PROVIDER ||
-        payload.failure.code !== QUOTA_EXCEEDED_CODE
+        payload.reason.kind !== "error" &&
+        payload.reason.kind !== "aborted"
       ) {
         return await next();
       }
-      const source = payload.agent.session.requestHeader()?.config;
-      if (source?.provider !== OPENAI_CODEX_PROVIDER) return await next();
+      if (payload.reason.failure.code !== QUOTA_EXCEEDED_CODE) {
+        return await next();
+      }
+      const source = payload.config;
+      if (source.provider !== OPENAI_CODEX_PROVIDER) return await next();
       const active = activeFallbacks.get(payload.agent);
       if (
         active !== undefined &&

@@ -179,7 +179,7 @@ dsh 登录默认与 Codex CLI／Desktop 相互独立：
 
 ## 兼容性说明
 
-- 当前源码面向 Shiguredo DSH `0.3.0-rc.1` checkout（`22ade1cca4`），并使用其正式的 volatile settings 与 `dsh-http-proxy` 实现。同时使用 `@earendil-works/pi-ai` `1.10.0`；adapter 仍会在读取历史时迁移旧版 pi-ai replay envelope，因此升级后已有 reasoning／tool 元数据可继续使用。不再依赖已移除的 `dsh-invariants` 服务；旧的 `dsh-codex/invariant` 入口保留为空操作，以兼容现有配置。
+- 当前源码面向 Shiguredo DSH `0.4.0-alpha.1`，并使用其正式的 volatile settings 与 `dsh-http-proxy` 实现。同时使用 `@earendil-works/pi-ai` `1.11.0`；adapter 仍会在读取历史时迁移旧版 pi-ai replay envelope，因此升级后已有 reasoning／tool 元数据可继续使用。不再依赖已移除的 `dsh-invariants` 服务；旧的 `dsh-codex/invariant` 入口保留为空操作，以兼容现有配置。
 - 请使用 Node.js `^24.22.3 || >=26.13.1`。浏览器客户端需要 DSH 提供的 React 19 运行时。
 - [OpenAI 的 Codex 模型停用说明](https://learn.chatgpt.com/docs/models) 建议将 `gpt-5.6-sol` 换为 `gpt-6.2-sol`，将 `gpt-5.6-terra` 换为 `gpt-6.1-terra`。两个旧 ID 仍可供已有会话解析，只有当 Codex 缓存明确列出时才会显示在选择器中。请手动更新已保存的选择。ChatGPT 已停止提供 `gpt-5.5`。
 - ChatGPT 套餐资格、模型权限、配额及后端行为由 OpenAI 控制，可能发生变化。

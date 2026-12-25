@@ -181,7 +181,7 @@ Explicit shared files use in-process serialization, with no `.lock` or refresh-i
 
 ## Compatibility notes
 
-- Current source targets the Shiguredo DSH `0.3.0-rc.1` checkout (`22ade1cca4`) and uses its official volatile settings and `dsh-http-proxy` implementations. It uses `@earendil-works/pi-ai` `1.10.0` and still migrates earlier pi-ai replay envelopes while reading history so existing reasoning/tool metadata remains usable after upgrades. The retired `dsh-invariants` service is no longer required; the legacy `dsh-codex/invariant` entry point remains a no-op for existing compositions.
+- Current source targets Shiguredo DSH `0.4.0-alpha.1` and uses its official volatile settings and `dsh-http-proxy` implementations. It uses `@earendil-works/pi-ai` `1.11.0` and still migrates earlier pi-ai replay envelopes while reading history so existing reasoning/tool metadata remains usable after upgrades. The retired `dsh-invariants` service is no longer required; the legacy `dsh-codex/invariant` entry point remains a no-op for existing compositions.
 - Use Node.js `^24.22.3 || >=26.13.1`. The browser client requires the React 19 runtime provided by DSH.
 - [OpenAI's Codex retirement guide](https://learn.chatgpt.com/docs/models) recommends `gpt-6.2-sol` for `gpt-5.6-sol` and `gpt-6.1-terra` for `gpt-5.6-terra`. Both old IDs remain resolvable for saved sessions and appear in the picker only when listed in the Codex cache. Update saved selections manually. ChatGPT access to `gpt-5.5` has ended.
 - ChatGPT plan eligibility, model access, quotas, and backend behavior are controlled by OpenAI and may change.

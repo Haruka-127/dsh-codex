@@ -434,7 +434,7 @@ export function createOpenAICodexAdapter(
       requestImageBudgetCount: 20,
       retryPolicy: OPENAI_CODEX_RETRY_POLICY,
       configuredMaxTokens: new Map(),
-      // DSH 0.3.0-rc.5 requires every resolved pi-ai profile to expose this
+      // DSH 0.4 requires every resolved pi-ai profile to expose this
       // per-model reasoning-default map. Codex configures no model-level
       // default here; requests still carry their own reasoning effort.
       defaultReasoningEffort: new Map<string, never>(),

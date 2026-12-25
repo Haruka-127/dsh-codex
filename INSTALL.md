@@ -29,7 +29,7 @@ The bundle uses standard dsh plugin APIs. Do not patch, fork, build, or commit c
 
 Run `dsh --version` or `dsh --help`. From a source checkout, run `pnpm dsh --version` or `pnpm dsh --help`. Stop and report the exact launcher failure if it does not run.
 
-This source targets Shiguredo DSH `0.3.0-rc.1` (`22ade1cca4`) and requires Node.js `^24.22.3 || >=26.13.1`. If the launcher or Node.js is incompatible, stop and ask the user before upgrading either one.
+This source targets Shiguredo DSH `0.4.0-alpha.1` and requires Node.js `^24.22.3 || >=26.13.1`. If the launcher or Node.js is incompatible, stop and ask the user before upgrading either one.
 
 ### 2. Install the bundle
 

@@ -41,7 +41,7 @@ describe("OpenAI Codex adapter policy", () => {
     expect(profile.peak.get("gpt-6-sol")).toBeUndefined();
   });
 
-  it("supplies the per-model reasoning-default map required by DSH 0.3.0-rc.5", () => {
+  it("supplies the per-model reasoning-default map required by DSH 0.4", () => {
     const adapter = createOpenAICodexAdapter(
       {} as OpenAICodexCredentialStore,
       () => undefined,
