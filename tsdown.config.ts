@@ -61,7 +61,7 @@ export default [
     entry: { client: 'src/client/index.tsx' },
     outDir: 'lib',
     format: 'cjs',
-    platform: 'browser',
+    inputOptions: { platform: 'browser' },
     target: 'es2024',
     tsconfig: 'tsconfig.client.json',
     dts: false,

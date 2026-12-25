@@ -14,3 +14,6 @@ minimumReleaseAgeExclude:
 
 overrides:
   '@earendil-works/pi-ai': 1.11.0
+  fast-uri: 3.1.9
+  semver: 7.8.6
+  vite: 8.4.6

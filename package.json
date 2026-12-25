@@ -72,7 +72,7 @@
   },
   "dependencies": {
     "@deepseek-ai/dsh-session-format-catalog": "0.4.0-alpha.1",
-    "undici": "8.12.4"
+    "undici": "8.14.1"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "~4.2.2-alpha.3",
@@ -144,16 +144,16 @@
     "@deepseek-ai/dsh-working-directory": "0.4.0-alpha.1",
     "@deepseek-ai/schemastery": "3.20.2-alpha.3",
     "@earendil-works/pi-ai": "1.11.0",
-    "@testing-library/react": "^16.3.2",
-    "@types/node": "^24.13.3",
-    "@types/react": "~19.3",
-    "@types/react-dom": "~19.3",
-    "jsdom": "29.1.1",
+    "@testing-library/react": "^16.3.3",
+    "@types/node": "^26.6.12",
+    "@types/react": "~19.3.4",
+    "@types/react-dom": "~19.3.0",
+    "jsdom": "31.3.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "tsdown": "^0.22.2",
-    "typescript": "^5.9.3",
-    "vitest": "^4.1.8"
+    "tsdown": "^0.23.12",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
   },
   "engines": {
     "node": "^24.22.3 || >=26.13.1",
